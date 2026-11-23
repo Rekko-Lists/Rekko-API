@@ -401,7 +401,19 @@ export class PostPrismaRepository implements PostRepository {
                     );
                 }
 
-                await tx.post.delete({ where });
+                const deleted = await tx.post.delete({
+                    where,
+                    select: { postId: true, userId: true, photo: true }
+                });
+                if (deleted.photo) {
+                    await tx.postImageCleanup.create({
+                        data: {
+                            postId: deleted.postId,
+                            userId: deleted.userId,
+                            photo: deleted.photo
+                        }
+                    });
+                }
             });
             return true;
         } catch (error) {

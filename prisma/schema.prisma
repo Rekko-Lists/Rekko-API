@@ -123,6 +123,22 @@ model Post {
   @@map("post")
 }
 
+model PostImageCleanup {
+  id            Int       @id @default(autoincrement())
+  postId        Int       @unique @map("post_id")
+  userId        Int?      @map("user_id")
+  photo         String
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at")
+  lockToken     String?   @map("lock_token")
+  lockedUntil   DateTime? @map("locked_until")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([status, nextAttemptAt])
+  @@map("post_image_cleanup")
+}
+
 model Anime {
   animeId             Int                       @id @default(autoincrement()) @map("anime_id")
   malId               Int                       @unique @map("mal_id")

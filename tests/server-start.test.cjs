@@ -37,3 +37,20 @@ test('local development listens on SERVER_PORT', () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0][0], 5000);
 });
+
+test('the cleanup worker starts when the Node server starts listening', () => {
+    const source = fs.readFileSync('src/server.ts', 'utf8');
+    const compiled = ts.transpileModule(source, {
+        compilerOptions: { module: ts.ModuleKind.CommonJS }
+    }).outputText;
+    let starts = 0;
+    const app = { listen: (_port, _host, callback) => callback() };
+    vm.runInNewContext(compiled, {
+        require: (name) => name === './app' ? { default: app } :
+            name.endsWith('post-image-cleanup-worker') ? { startPostImageCleanupWorker: () => starts++ } : {},
+        exports: {},
+        process: { env: {}, on() {}, exit() {} },
+        console: { log() {}, error() {} }
+    });
+    assert.equal(starts, 1);
+});
