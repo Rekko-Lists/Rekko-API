@@ -74,6 +74,7 @@ model User {
   biography               String?
   reputation              Int                       @default(0)
   emailVerified           Boolean                   @default(false) @map("email_verified")
+  darkMode                Boolean                   @default(false) @map("dark_mode")
   backgroundImagePublicId String?                   @map("background_image_public_id")
   bannerImagePublicId     String?                   @map("banner_image_public_id")
   profileImagePublicId    String?                   @map("profile_image_public_id")
@@ -120,6 +121,22 @@ model Post {
   userLikePost UserLikePost[]
 
   @@map("post")
+}
+
+model PostImageCleanup {
+  id            Int       @id @default(autoincrement())
+  postId        Int       @unique @map("post_id")
+  userId        Int?      @map("user_id")
+  photo         String
+  status        String    @default("PENDING")
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @map("next_attempt_at")
+  lockToken     String?   @map("lock_token")
+  lockedUntil   DateTime? @map("locked_until")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([status, nextAttemptAt])
+  @@map("post_image_cleanup")
 }
 
 model Anime {
