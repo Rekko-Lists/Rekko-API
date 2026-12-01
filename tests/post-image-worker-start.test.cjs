@@ -4,25 +4,22 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-test('worker requests invalidation when deleting a post image', async () => {
+test('worker schedules another review pass after a database failure', async () => {
     const source = fs.readFileSync('src/infraestructure/services/storage/post-image-cleanup-worker.ts', 'utf8');
     const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-    let options;
+    let scheduled = false;
     const exports = {};
     vm.runInNewContext(compiled, {
         exports,
         require: (name) => {
-            if (name === 'cloudinary') return { v2: { uploader: { destroy: async (_id, value) => { options = value; return { result: 'ok' }; } } } };
-            if (name.endsWith('prisma.client')) return { prisma: {} };
-            return { processPostImageCleanup: async (_db, destroy) => { await destroy('posts/42/postImage/abcdef12345'); } };
+            if (name.endsWith('prisma.client')) return { prisma: { postImageCleanup: { updateMany: async () => { throw new Error('unavailable'); } } } };
+            throw new Error(`Unexpected import: ${name}`);
         },
         process: { env: {} },
-        console,
-        setTimeout: () => ({ unref() {} })
+        console: { error() {} },
+        setTimeout: () => { scheduled = true; return { unref() {} }; }
     });
     exports.startPostImageCleanupWorker();
     await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(options.invalidate, true);
-    assert.equal(options.resource_type, 'image');
-    assert.equal(options.type, 'upload');
+    assert.equal(scheduled, true);
 });
