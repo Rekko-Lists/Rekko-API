@@ -11,6 +11,16 @@ import {
 } from '../../domain/schemas/anime/mal.schemas';
 import { buildSearchText } from '../../utils/search/normalize';
 
+/**
+ * MAL devuelve fechas completas ("2026-10-03") o parciales ("2026-10",
+ * "2026"); las parciales se interpretan como el primer dia del periodo.
+ */
+function parseMalDate(value?: string | null): Date | null {
+    if (!value) return null;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
 export class MalService {
     private readonly animeFields =
         'id,title,alternative_titles,synopsis,main_picture,start_date,end_date,mean,rank,num_episodes,status,studios,genres,broadcast,media_type,average_episode_duration,start_season,rating,related_anime';
@@ -237,12 +247,10 @@ export class MalService {
             synopsis: malData.synopsis || '',
             imgMedium: malData.main_picture?.medium || '',
             imgLarge: malData.main_picture?.large || '',
-            startDate: malData.start_date
-                ? new Date(malData.start_date)
-                : new Date(),
-            endDate: malData.end_date
-                ? new Date(malData.end_date)
-                : new Date(),
+            // MAL no da fecha para muchos animes anunciados o en emision:
+            // se guarda null, no la fecha de importacion.
+            startDate: parseMalDate(malData.start_date),
+            endDate: parseMalDate(malData.end_date),
             malMean: malData.mean || 0,
             malRank: malData.rank ?? 999999,
             mean: 0,

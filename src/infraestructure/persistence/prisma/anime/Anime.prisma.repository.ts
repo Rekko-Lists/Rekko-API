@@ -285,11 +285,19 @@ export class AnimePrismaRepository implements AnimeRepository {
                 };
             }
 
-            const { skip, take, orderBy } =
-                buildPrismaPageQueryArray(
-                    findOptions,
-                    'animeId'
-                );
+            const page = buildPrismaPageQueryArray(
+                findOptions,
+                'animeId'
+            );
+            const { skip, take } = page;
+            // Las fechas pueden ser null (MAL aun no las publica): al
+            // ordenar por ellas, esos animes van siempre al final.
+            const orderBy = page.orderBy.map((entry) => {
+                const [field, order] = Object.entries(entry)[0];
+                return field === 'startDate' || field === 'endDate'
+                    ? { [field]: { sort: order, nulls: 'last' } }
+                    : entry;
+            });
 
             const [animes, total] = await Promise.all([
                 this.db.anime.findMany({
