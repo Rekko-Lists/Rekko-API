@@ -4,11 +4,13 @@ import { Job, Worker } from 'bullmq';
 import { container } from './infraestructure/container/container';
 import { prisma } from './infraestructure/database/prisma.client';
 import {
+    ANIME_DISCOVER_QUEUE,
     ANIME_REFRESH_QUEUE,
     AnimeRefreshJobData,
     MAIL_QUEUE,
     MailJobData,
     enqueueAnimeRefresh,
+    getAnimeDiscoverQueue,
     getAnimeRefreshQueue,
     getQueueConnection,
     isQueueEnabled
@@ -21,9 +23,10 @@ import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
  *   - mail:           entrega de emails con reintentos.
  *   - anime-refresh:  refresco de un anime contra MyAnimeList, y un
  *                     barrido periodico que encola los caducados para
- *                     que el catalogo se actualice sin depender de visitas,
- *                     y otro que descubre animes nuevos (upcoming, en
- *                     emision, proximas temporadas).
+ *                     que el catalogo se actualice sin depender de visitas.
+ *   - anime-discover: descubre animes nuevos (upcoming, en emision,
+ *                     proximas temporadas). Cola propia para que una
+ *                     importacion larga no bloquee los refrescos.
  */
 
 const SWEEP_JOB = 'sweep-stale';
@@ -83,15 +86,6 @@ async function main(): Promise<void> {
                 return;
             }
 
-            if (job.name === DISCOVER_JOB) {
-                const result =
-                    await services.anime.discoverNewAnimesFromMal();
-                console.log(
-                    `[worker] discover: ${result.saved} new of ${result.seen} seen (${result.failedSources} sources failed)`
-                );
-                return;
-            }
-
             await refreshStaleAnime(
                 job.data.malId,
                 services.mal,
@@ -108,7 +102,28 @@ async function main(): Promise<void> {
         }
     );
 
-    for (const worker of [mailWorker, animeWorker]) {
+    const discoverWorker = new Worker(
+        ANIME_DISCOVER_QUEUE,
+        async () => {
+            const result =
+                await services.anime.discoverNewAnimesFromMal();
+            console.log(
+                `[worker] discover: ${result.saved} new of ${result.seen} seen (${result.failedSources} sources failed)`
+            );
+        },
+        // Puede tardar decenas de minutos la primera vez.
+        {
+            connection,
+            concurrency: 1,
+            lockDuration: 5 * 60 * 1000
+        }
+    );
+
+    for (const worker of [
+        mailWorker,
+        animeWorker,
+        discoverWorker
+    ]) {
         worker.on('failed', (job, err) => {
             console.error(
                 `[worker] ${worker.name} job ${job?.id} failed: ${err.message}`
@@ -128,21 +143,27 @@ async function main(): Promise<void> {
         { name: SWEEP_JOB }
     );
 
-    await getAnimeRefreshQueue().upsertJobScheduler(
+    // Limpia el scheduler de cuando el descubrimiento vivia en la cola
+    // de refrescos.
+    await getAnimeRefreshQueue().removeJobScheduler(
+        DISCOVER_JOB
+    );
+
+    await getAnimeDiscoverQueue().upsertJobScheduler(
         DISCOVER_JOB,
         { every: DISCOVER_EVERY_MS },
         { name: DISCOVER_JOB }
     );
 
     // El scheduler espera al primer intervalo; lanzamos uno al arrancar.
-    await getAnimeRefreshQueue().add(
+    await getAnimeDiscoverQueue().add(
         DISCOVER_JOB,
-        {} as AnimeRefreshJobData,
+        {},
         { jobId: 'discover-on-boot' }
     );
 
     console.log(
-        `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
+        `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE}, ${ANIME_DISCOVER_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
     );
 
     // Los hosts que exigen healthcheck HTTP (Railway) inyectan PORT.
@@ -157,7 +178,8 @@ async function main(): Promise<void> {
         console.log('[worker] shutting down');
         await Promise.all([
             mailWorker.close(),
-            animeWorker.close()
+            animeWorker.close(),
+            discoverWorker.close()
         ]);
         await prisma.$disconnect();
         process.exit(0);

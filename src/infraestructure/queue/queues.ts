@@ -10,6 +10,8 @@ import { ConnectionOptions, Queue } from 'bullmq';
 
 export const MAIL_QUEUE = 'mail';
 export const ANIME_REFRESH_QUEUE = 'anime-refresh';
+// Cola aparte: una importacion larga no debe bloquear los refrescos.
+export const ANIME_DISCOVER_QUEUE = 'anime-discover';
 
 export interface MailJobData {
     from: string;
@@ -65,6 +67,20 @@ export function getAnimeRefreshQueue(): Queue<AnimeRefreshJobData> {
         }
     );
     return animeRefreshQueue;
+}
+
+let animeDiscoverQueue: Queue | null = null;
+
+export function getAnimeDiscoverQueue(): Queue {
+    animeDiscoverQueue ??= new Queue(ANIME_DISCOVER_QUEUE, {
+        connection: getQueueConnection(),
+        defaultJobOptions: {
+            attempts: 1,
+            removeOnComplete: true,
+            removeOnFail: { age: 24 * 3600, count: 50 }
+        }
+    });
+    return animeDiscoverQueue;
 }
 
 /**
