@@ -48,6 +48,9 @@ export interface AnimeRepository {
 
     findAiringTodayJst(dayOfWeek: string, limit: number): Promise<Anime[]>;
 
+    updateMalMembers(
+        entries: { malId: number; malMembers: number }[]
+    ): Promise<void>;
     findWeeklyAiring(limit: number): Promise<Anime[]>;
 
     findTopByStatus(status: string, limit: number): Promise<Anime[]>;

@@ -510,6 +510,30 @@ export class AnimePrismaRepository implements AnimeRepository {
         }
     }
 
+    async updateMalMembers(
+        entries: { malId: number; malMembers: number }[]
+    ): Promise<void> {
+        try {
+            const BATCH = 500;
+            for (let i = 0; i < entries.length; i += BATCH) {
+                const batch = entries.slice(i, i + BATCH);
+                const malIds = batch.map((e) => Math.trunc(e.malId));
+                const members = batch.map((e) =>
+                    Math.max(0, Math.trunc(e.malMembers))
+                );
+                await this.db.$executeRaw`
+                    UPDATE "anime" AS a
+                    SET "mal_members" = v.members
+                    FROM unnest(${malIds}::int[], ${members}::int[])
+                        AS v(mal_id, members)
+                    WHERE a."mal_id" = v.mal_id
+                      AND a."mal_members" <> v.members`;
+            }
+        } catch (error) {
+            handlePrismaError(error);
+        }
+    }
+
     async findWeeklyAiring(limit: number): Promise<Anime[]> {
         try {
             const days = [
@@ -539,7 +563,7 @@ export class AnimePrismaRepository implements AnimeRepository {
                         }
                     }
                 },
-                orderBy: [{ members: 'desc' }, { malRank: 'asc' }],
+                orderBy: [{ malMembers: 'desc' }, { malRank: 'asc' }],
                 include: {
                     broadcast: true,
                     ...GENRE_INCLUDE
