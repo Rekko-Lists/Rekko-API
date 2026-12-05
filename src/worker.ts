@@ -20,13 +20,18 @@ import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
  *   - mail:           entrega de emails con reintentos.
  *   - anime-refresh:  refresco de un anime contra MyAnimeList, y un
  *                     barrido periodico que encola los caducados para
- *                     que el catalogo se actualice sin depender de visitas.
+ *                     que el catalogo se actualice sin depender de visitas,
+ *                     y otro que descubre animes nuevos (upcoming, en
+ *                     emision, proximas temporadas).
  */
 
 const SWEEP_JOB = 'sweep-stale';
 const SWEEP_EVERY_MS = 10 * 60 * 1000;
 // A ~1 anime/1.2s el worker drena 500 en 10 min; 200 deja margen.
 const SWEEP_BATCH = 200;
+
+const DISCOVER_JOB = 'discover-new';
+const DISCOVER_EVERY_MS = 6 * 60 * 60 * 1000;
 
 async function sweepStaleAnimes(): Promise<number> {
     const stale = await prisma.anime.findMany({
@@ -77,6 +82,15 @@ async function main(): Promise<void> {
                 return;
             }
 
+            if (job.name === DISCOVER_JOB) {
+                const result =
+                    await services.anime.discoverNewAnimesFromMal();
+                console.log(
+                    `[worker] discover: ${result.saved} new of ${result.seen} seen (${result.failedSources} sources failed)`
+                );
+                return;
+            }
+
             await refreshStaleAnime(
                 job.data.malId,
                 services.mal,
@@ -111,6 +125,19 @@ async function main(): Promise<void> {
         SWEEP_JOB,
         { every: SWEEP_EVERY_MS },
         { name: SWEEP_JOB }
+    );
+
+    await getAnimeRefreshQueue().upsertJobScheduler(
+        DISCOVER_JOB,
+        { every: DISCOVER_EVERY_MS },
+        { name: DISCOVER_JOB }
+    );
+
+    // El scheduler espera al primer intervalo; lanzamos uno al arrancar.
+    await getAnimeRefreshQueue().add(
+        DISCOVER_JOB,
+        {} as AnimeRefreshJobData,
+        { jobId: 'discover-on-boot' }
     );
 
     console.log(

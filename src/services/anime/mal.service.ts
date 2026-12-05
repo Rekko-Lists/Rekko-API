@@ -126,6 +126,35 @@ export class MalService {
         return malAnimeDataSchema.parse(data);
     }
 
+    /**
+     * Una pagina de un ranking de MAL sin cache. `upcoming` y `airing`
+     * son los que traen animes que el ranking `all` (por nota) nunca
+     * incluye, porque aun no tienen puntuacion.
+     */
+    async getRankingAnimes(
+        rankingType: 'upcoming' | 'airing' | 'bypopularity',
+        limit: number = SEARCH_LIMITS.MAL_TRENDING_LIMIT,
+        offset: number = 0
+    ): Promise<Array<MalAnimeData>> {
+        const response = await this.malApiService.fetchFromMal(
+            '/anime/ranking',
+            {
+                ranking_type: rankingType,
+                limit: Math.min(
+                    limit,
+                    SEARCH_LIMITS.MAL_TRENDING_LIMIT
+                ),
+                offset,
+                fields: this.animeFields
+            }
+        );
+
+        const data = await response.json();
+        const validated = malSearchSchema.parse(data);
+
+        return validated.data.map((item) => item.node);
+    }
+
     async getSeasonalAnimes(
         year: number,
         season: string,
@@ -144,7 +173,7 @@ export class MalService {
             {
                 limit: Math.min(
                     limit,
-                    SEARCH_LIMITS.MAL_SEARCH_LIMIT
+                    SEARCH_LIMITS.MAL_TRENDING_LIMIT
                 ),
                 fields: this.animeFields
             }

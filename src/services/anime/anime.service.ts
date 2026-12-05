@@ -523,6 +523,77 @@ export class AnimeService {
         };
     }
 
+    /**
+     * Trae a nuestro catalogo los animes que MAL tiene y nosotros no:
+     * rankings `upcoming` y `airing` y las temporadas actual y siguientes.
+     * El catalogo normal solo mira el ranking por nota, donde los
+     * estrenos futuros no aparecen. Lo ejecuta el worker periodicamente.
+     */
+    async discoverNewAnimesFromMal(
+        seasonsAhead: number = 3
+    ): Promise<{ seen: number; saved: number; failedSources: number }> {
+        const sources: Array<() => Promise<MalAnimeData[]>> = [
+            // MAL lista bastante mas de 500 upcoming: tres paginas.
+            () => this.malService.getRankingAnimes('upcoming', 500, 0),
+            () => this.malService.getRankingAnimes('upcoming', 500, 500),
+            () => this.malService.getRankingAnimes('upcoming', 500, 1000),
+            () => this.malService.getRankingAnimes('airing')
+        ];
+
+        let { year, season } = getCurrentSeasonJst();
+        for (let i = 0; i <= seasonsAhead; i++) {
+            const y = year;
+            const s = season;
+            sources.push(() =>
+                this.malService.getSeasonalAnimes(y, s, 500)
+            );
+            const next = SEASON_ORDER.indexOf(season) + 1;
+            if (next === SEASON_ORDER.length) year++;
+            season = SEASON_ORDER[next % SEASON_ORDER.length];
+        }
+
+        const byMalId = new Map<number, MalAnimeData>();
+        let failedSources = 0;
+
+        for (const [index, fetchSource] of sources.entries()) {
+            try {
+                for (const anime of await fetchSource()) {
+                    byMalId.set(anime.id, anime);
+                }
+            } catch (error) {
+                // Una temporada que MAL aun no ha publicado da 404.
+                if (error instanceof NotFoundError) continue;
+                failedSources++;
+                console.error(
+                    `[discoverNewAnimesFromMal] source ${index} failed:`,
+                    error
+                );
+            }
+            // Respeta el rate limit de MAL entre peticiones.
+            await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
+
+        const malIds = [...byMalId.keys()];
+        const existing = new Set(
+            await this.animeRepository.findExistingMalIds(malIds)
+        );
+        const newOnes = [...byMalId.values()].filter(
+            (m) => !existing.has(m.id)
+        );
+
+        // En lotes para no abrir una transaccion enorme.
+        const BATCH = 50;
+        for (let i = 0; i < newOnes.length; i += BATCH) {
+            await this.saveMalAnimes(newOnes.slice(i, i + BATCH));
+        }
+
+        return {
+            seen: malIds.length,
+            saved: newOnes.length,
+            failedSources
+        };
+    }
+
     private async saveMalAnimes(
         malAnimes: MalAnimeData[]
     ): Promise<void> {
@@ -598,6 +669,8 @@ export class AnimeService {
         }
     }
 }
+
+const SEASON_ORDER = ['winter', 'spring', 'summer', 'fall'];
 
 function getCurrentSeasonJst(): { year: number; season: string } {
     const parts = new Intl.DateTimeFormat('en-US', {
