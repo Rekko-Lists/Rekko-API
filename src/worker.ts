@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { createServer } from 'http';
 import { Job, Worker } from 'bullmq';
 import { container } from './infraestructure/container/container';
 import { prisma } from './infraestructure/database/prisma.client';
@@ -143,6 +144,14 @@ async function main(): Promise<void> {
     console.log(
         `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
     );
+
+    // Los hosts que exigen healthcheck HTTP (Railway) inyectan PORT.
+    if (process.env.PORT) {
+        createServer((_req, res) => {
+            res.writeHead(200, { 'Content-Type': 'text/plain' });
+            res.end('worker ok');
+        }).listen(Number(process.env.PORT), '0.0.0.0');
+    }
 
     const shutdown = async (): Promise<void> => {
         console.log('[worker] shutting down');

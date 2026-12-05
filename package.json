@@ -8,6 +8,7 @@
         "start": "node dist/server.js",
         "dev": "nodemon --watch src --ext ts,json --exec tsx src/server.ts",
         "worker": "node dist/worker.js",
+        "start:railway": "if [ \"$PROCESS_ROLE\" = \"worker\" ]; then node dist/worker.js; else prisma migrate deploy && node dist/server.js; fi",
         "dev:worker": "nodemon --watch src --ext ts,json --exec tsx src/worker.ts",
         "mal:auth": "tsx scripts/mal-auth.ts",
         "format": "prettier . --write",
