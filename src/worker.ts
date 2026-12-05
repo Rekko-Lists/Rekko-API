@@ -86,6 +86,9 @@ async function main(): Promise<void> {
                 return;
             }
 
+            // Restos de cuando el descubrimiento vivia en esta cola.
+            if (typeof job.data?.malId !== 'number') return;
+
             await refreshStaleAnime(
                 job.data.malId,
                 services.mal,
