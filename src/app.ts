@@ -4,6 +4,7 @@ import morgan from 'morgan';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import router from './infraestructure/router/routes';
+import mediaRouter from './infraestructure/router/media/media.routes';
 import {
     errorHandler,
     notFoundHandler
@@ -15,6 +16,10 @@ const app = express();
 app.use(helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' } // allow Cloudinary images
 }));
+
+// Imagenes del bucket: antes del rate limit global, porque una sola
+// pagina puede pedir decenas y solo son redirecciones cacheables.
+app.use('/media', mediaRouter);
 
 // Global rate limit — generous ceiling to catch abuse, not normal use
 const globalLimiter = rateLimit({

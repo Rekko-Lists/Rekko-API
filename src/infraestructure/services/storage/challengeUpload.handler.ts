@@ -89,7 +89,9 @@ export class ChallengeUploadHandler {
                   file.buffer,
                   folder,
                   publicId,
-                  'auto'
+                  'auto',
+                  undefined,
+                  file.mimetype
               )
             : await this.uploadAndProcessImage(
                   file.buffer,
@@ -119,7 +121,9 @@ export class ChallengeUploadHandler {
             webpBuffer,
             folder,
             publicId,
-            'image'
+            'image',
+            undefined,
+            'image/webp'
         );
     }
 }
