@@ -1,0 +1,136 @@
+import 'dotenv/config';
+import { Job, Worker } from 'bullmq';
+import { container } from './infraestructure/container/container';
+import { prisma } from './infraestructure/database/prisma.client';
+import {
+    ANIME_REFRESH_QUEUE,
+    AnimeRefreshJobData,
+    MAIL_QUEUE,
+    MailJobData,
+    enqueueAnimeRefresh,
+    getAnimeRefreshQueue,
+    getQueueConnection,
+    isQueueEnabled
+} from './infraestructure/queue/queues';
+import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
+
+/**
+ * Proceso worker: consume las colas BullMQ fuera de la API.
+ *
+ *   - mail:           entrega de emails con reintentos.
+ *   - anime-refresh:  refresco de un anime contra MyAnimeList, y un
+ *                     barrido periodico que encola los caducados para
+ *                     que el catalogo se actualice sin depender de visitas.
+ */
+
+const SWEEP_JOB = 'sweep-stale';
+const SWEEP_EVERY_MS = 10 * 60 * 1000;
+// A ~1 anime/1.2s el worker drena 500 en 10 min; 200 deja margen.
+const SWEEP_BATCH = 200;
+
+async function sweepStaleAnimes(): Promise<number> {
+    const stale = await prisma.anime.findMany({
+        where: { nextUpdate: { lt: new Date() } },
+        orderBy: { nextUpdate: 'asc' },
+        take: SWEEP_BATCH,
+        select: { malId: true }
+    });
+
+    await enqueueAnimeRefresh(
+        stale.map((a: { malId: number }) => a.malId)
+    );
+    return stale.length;
+}
+
+async function main(): Promise<void> {
+    if (!isQueueEnabled()) {
+        console.error(
+            '[worker] REDIS_URL is not set; nothing to do.'
+        );
+        process.exit(1);
+    }
+
+    const connection = getQueueConnection();
+    const { repositories, services, externalServices } =
+        container;
+
+    const mailWorker = new Worker<MailJobData>(
+        MAIL_QUEUE,
+        async (job) => {
+            await externalServices.emailHandler.deliver(
+                job.data
+            );
+        },
+        { connection, concurrency: 2 }
+    );
+
+    const animeWorker = new Worker<AnimeRefreshJobData>(
+        ANIME_REFRESH_QUEUE,
+        async (job: Job<AnimeRefreshJobData>) => {
+            if (job.name === SWEEP_JOB) {
+                const count = await sweepStaleAnimes();
+                if (count > 0) {
+                    console.log(
+                        `[worker] sweep enqueued ${count} stale animes`
+                    );
+                }
+                return;
+            }
+
+            await refreshStaleAnime(
+                job.data.malId,
+                services.mal,
+                repositories.anime,
+                repositories.animeRelation
+            );
+        },
+        {
+            connection,
+            // Un refresh a la vez y como mucho uno cada 1.2s: respeta el
+            // rate limit de MAL y el pool pequeno de Postgres.
+            concurrency: 1,
+            limiter: { max: 1, duration: 1200 }
+        }
+    );
+
+    for (const worker of [mailWorker, animeWorker]) {
+        worker.on('failed', (job, err) => {
+            console.error(
+                `[worker] ${worker.name} job ${job?.id} failed: ${err.message}`
+            );
+        });
+        worker.on('error', (err) => {
+            console.error(
+                `[worker] ${worker.name} error:`,
+                err.message
+            );
+        });
+    }
+
+    await getAnimeRefreshQueue().upsertJobScheduler(
+        SWEEP_JOB,
+        { every: SWEEP_EVERY_MS },
+        { name: SWEEP_JOB }
+    );
+
+    console.log(
+        `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
+    );
+
+    const shutdown = async (): Promise<void> => {
+        console.log('[worker] shutting down');
+        await Promise.all([
+            mailWorker.close(),
+            animeWorker.close()
+        ]);
+        await prisma.$disconnect();
+        process.exit(0);
+    };
+    process.on('SIGTERM', () => void shutdown());
+    process.on('SIGINT', () => void shutdown());
+}
+
+main().catch((err) => {
+    console.error('[worker] fatal:', err);
+    process.exit(1);
+});

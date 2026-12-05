@@ -1,6 +1,7 @@
 import nodemailer, { Transporter } from 'nodemailer';
 import SMTPTransport from 'nodemailer/lib/smtp-transport';
 import { buildUrl } from '../../../utils/http/redirect';
+import { getMailQueue, isQueueEnabled } from '../../queue/queues';
 
 interface EmailTemplateOptions {
     title: string;
@@ -223,7 +224,21 @@ export class EmailHandler {
         }
     }
 
+    /**
+     * Con colas activas (REDIS_URL) el email se encola y lo entrega el
+     * worker con reintentos; sin ellas se envia aqui mismo.
+     */
     private async send(options: SendOptions): Promise<void> {
+        if (isQueueEnabled()) {
+            await getMailQueue().add('send', options);
+            return;
+        }
+
+        await this.deliver(options);
+    }
+
+    /** Envio real. Lo llama `send` o el worker de la cola de mail. */
+    async deliver(options: SendOptions): Promise<void> {
         try {
             if (this.brevoApiKey) {
                 await this.sendViaBrevo(options);

@@ -2,6 +2,10 @@ import { Anime } from '../../domain/entities/Anime';
 import { AnimeRepository } from '../../domain/repositories/anime/Anime.repository';
 import { AnimeRelationRepository } from '../../domain/repositories/anime/AnimeRelation.repository';
 import { prisma } from '../../infraestructure/database/prisma.client';
+import {
+    enqueueAnimeRefresh,
+    isQueueEnabled
+} from '../../infraestructure/queue/queues';
 import { MalService } from './mal.service';
 
 /**
@@ -130,6 +134,15 @@ export function triggerBackgroundRefresh(
     animeRelationRepository: AnimeRelationRepository
 ): void {
     if (malIds.length === 0) return;
+
+    // Con colas activas el refresh lo hace el worker (BullMQ deduplica
+    // por jobId); el scheduler en memoria de abajo queda como fallback.
+    if (isQueueEnabled()) {
+        enqueueAnimeRefresh(malIds).catch((err) => {
+            console.error('[refresh stale] enqueue failed', err);
+        });
+        return;
+    }
 
     let enqueued = 0;
     for (const id of malIds) {

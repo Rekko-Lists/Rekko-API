@@ -1,0 +1,86 @@
+import { ConnectionOptions, Queue } from 'bullmq';
+
+/**
+ * Colas BullMQ para el trabajo pesado o lento (emails, lecturas de
+ * MyAnimeList). Las consume el proceso `src/worker.ts`, no la API.
+ *
+ * Todo es opcional: sin `REDIS_URL` las colas quedan desactivadas y la
+ * API hace el trabajo en su propio proceso, como antes.
+ */
+
+export const MAIL_QUEUE = 'mail';
+export const ANIME_REFRESH_QUEUE = 'anime-refresh';
+
+export interface MailJobData {
+    from: string;
+    to: string;
+    subject: string;
+    html: string;
+}
+
+export interface AnimeRefreshJobData {
+    malId: number;
+}
+
+export function isQueueEnabled(): boolean {
+    return Boolean(process.env.REDIS_URL?.trim());
+}
+
+export function getQueueConnection(): ConnectionOptions {
+    return {
+        url: process.env.REDIS_URL!.trim(),
+        // BullMQ lo exige para los comandos bloqueantes del worker.
+        maxRetriesPerRequest: null
+    };
+}
+
+let mailQueue: Queue<MailJobData> | null = null;
+let animeRefreshQueue: Queue<AnimeRefreshJobData> | null = null;
+
+export function getMailQueue(): Queue<MailJobData> {
+    mailQueue ??= new Queue<MailJobData>(MAIL_QUEUE, {
+        connection: getQueueConnection(),
+        defaultJobOptions: {
+            attempts: 5,
+            backoff: { type: 'exponential', delay: 30_000 },
+            removeOnComplete: { age: 24 * 3600, count: 1000 },
+            removeOnFail: { age: 7 * 24 * 3600 }
+        }
+    });
+    return mailQueue;
+}
+
+export function getAnimeRefreshQueue(): Queue<AnimeRefreshJobData> {
+    animeRefreshQueue ??= new Queue<AnimeRefreshJobData>(
+        ANIME_REFRESH_QUEUE,
+        {
+            connection: getQueueConnection(),
+            defaultJobOptions: {
+                // Si MAL falla, refreshStaleAnime ya retrasa nextUpdate
+                // 30 min; el barrido periodico lo volvera a encolar.
+                attempts: 1,
+                removeOnComplete: true,
+                removeOnFail: { age: 24 * 3600, count: 500 }
+            }
+        }
+    );
+    return animeRefreshQueue;
+}
+
+/**
+ * Encola un refresh por anime. El jobId deduplica: mientras un anime
+ * este esperando o en curso, volver a encolarlo no hace nada.
+ */
+export async function enqueueAnimeRefresh(
+    malIds: number[]
+): Promise<void> {
+    if (malIds.length === 0) return;
+
+    await getAnimeRefreshQueue().addBulk(
+        malIds.map((malId) => ({
+            name: 'refresh',
+            data: { malId },
+            opts: { jobId: `anime-${malId}` }
+        }))
+    );
+}
