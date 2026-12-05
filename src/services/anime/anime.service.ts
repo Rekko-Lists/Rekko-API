@@ -574,6 +574,16 @@ export class AnimeService {
         }
 
         const malIds = [...byMalId.keys()];
+
+        // Popularidad en MAL de todo lo visto (emision, upcoming y
+        // temporadas): es lo que ordena el calendario y la pestana seasonal.
+        await this.animeRepository.updateMalMembers(
+            [...byMalId.values()].map((m) => ({
+                malId: m.id,
+                malMembers: m.num_list_users ?? 0
+            }))
+        );
+
         const existing = new Set(
             await this.animeRepository.findExistingMalIds(malIds)
         );

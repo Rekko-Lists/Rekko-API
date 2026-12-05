@@ -85,6 +85,10 @@ export async function refreshStaleAnime(
                 tx
             );
         });
+
+        await animeRepository.updateMalMembers([
+            { malId, malMembers: malAnime.num_list_users ?? 0 }
+        ]);
     } catch (error) {
         // Best-effort: si el bump también falla (p.ej. pool agotado por
         // tráfico real), no es crítico. La próxima request volverá a marcarlo

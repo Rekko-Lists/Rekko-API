@@ -53,6 +53,7 @@ export const malAnimeDataSchema = z.object({
     end_date: z.string().nullable().optional(),
     mean: z.number().nullable().optional(),
     rank: z.number().nullable().optional(),
+    num_list_users: z.number().nullable().optional(),
     num_episodes: z.number().nullable().optional(),
     status: z.string().optional(),
     studios: z
