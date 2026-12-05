@@ -108,6 +108,22 @@ export class MalService {
         });
     }
 
+    /**
+     * Lectura de datos publicos de MAL (rankings, temporadas, fichas,
+     * busqueda) autenticada solo con nuestro client id. No depende del
+     * token OAuth, que caduca y hay que reautorizar a mano.
+     */
+    async fetchPublicFromMal(
+        endpoint: string,
+        params?: Record<string, string | number>,
+        timeoutMs = 15000
+    ): Promise<Response> {
+        return this.request(endpoint, params, timeoutMs, {
+            'X-MAL-CLIENT-ID': this.clientId
+        });
+    }
+
+    /** Lectura con el token OAuth de la cuenta autorizada. */
     async fetchFromMal(
         endpoint: string,
         params?: Record<string, string | number>,
@@ -115,6 +131,17 @@ export class MalService {
     ): Promise<Response> {
         await this.ensureAccessToken();
 
+        return this.request(endpoint, params, timeoutMs, {
+            Authorization: `Bearer ${this.accessToken}`
+        });
+    }
+
+    private async request(
+        endpoint: string,
+        params: Record<string, string | number> | undefined,
+        timeoutMs: number,
+        authHeaders: Record<string, string>
+    ): Promise<Response> {
         const url = new URL(`${this.baseUrl}${endpoint}`);
         Object.entries(params || {}).forEach(([key, value]) => {
             url.searchParams.append(key, String(value));
@@ -123,7 +150,7 @@ export class MalService {
         const response = await fetch(url.toString(), {
             headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Bearer ${this.accessToken}`
+                ...authHeaders
             },
             // Default 15s para tareas en background; las rutas que bloquean
             // al usuario pasan un timeout menor.

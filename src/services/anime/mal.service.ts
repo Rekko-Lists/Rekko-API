@@ -44,7 +44,7 @@ export class MalService {
             )
         });
 
-        const response = await this.malApiService.fetchFromMal(
+        const response = await this.malApiService.fetchPublicFromMal(
             '/anime',
             {
                 q: validatedParams.query,
@@ -72,7 +72,7 @@ export class MalService {
             return cached.data;
         }
 
-        const response = await this.malApiService.fetchFromMal(
+        const response = await this.malApiService.fetchPublicFromMal(
             '/anime/ranking',
             {
                 ranking_type: 'all',
@@ -105,7 +105,7 @@ export class MalService {
         let response: Response;
 
         try {
-            response = await this.malApiService.fetchFromMal(
+            response = await this.malApiService.fetchPublicFromMal(
                 `/anime/${malId}`,
                 {
                     fields: this.animeFields
@@ -136,7 +136,7 @@ export class MalService {
         limit: number = SEARCH_LIMITS.MAL_TRENDING_LIMIT,
         offset: number = 0
     ): Promise<Array<MalAnimeData>> {
-        const response = await this.malApiService.fetchFromMal(
+        const response = await this.malApiService.fetchPublicFromMal(
             '/anime/ranking',
             {
                 ranking_type: rankingType,
@@ -168,7 +168,7 @@ export class MalService {
             );
         }
 
-        const response = await this.malApiService.fetchFromMal(
+        const response = await this.malApiService.fetchPublicFromMal(
             `/anime/season/${year}/${normalizedSeason}`,
             {
                 limit: Math.min(
