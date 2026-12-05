@@ -512,29 +512,50 @@ export class AnimePrismaRepository implements AnimeRepository {
 
     async findWeeklyAiring(limit: number): Promise<Anime[]> {
         try {
+            const days = [
+                'monday',
+                'tuesday',
+                'wednesday',
+                'thursday',
+                'friday',
+                'saturday',
+                'sunday'
+            ];
+            // Los mas populares de cada dia. Antes se cortaba la lista
+            // entera ordenada por dia (alfabetico) y hora, asi que los
+            // ultimos dias no salian y ganaban los de hora mas temprana.
+            const perDay = Math.max(
+                1,
+                Math.min(8, Math.floor(limit / days.length))
+            );
+
             const animes = await this.db.anime.findMany({
                 where: {
                     status: 'currently_airing',
                     broadcast: {
                         is: {
-                            dayOfWeek: { not: '' },
+                            dayOfWeek: { in: days },
                             startTime: { not: '' }
                         }
                     }
                 },
-                orderBy: [
-                    { broadcast: { dayOfWeek: 'asc' } },
-                    { broadcast: { startTime: 'asc' } },
-                    { malRank: 'asc' }
-                ],
-                take: limit,
+                orderBy: [{ members: 'desc' }, { malRank: 'asc' }],
                 include: {
                     broadcast: true,
                     ...GENRE_INCLUDE
                 }
             });
 
-            return animes.map((anime: any) =>
+            const taken = new Map<string, number>();
+            const selected = animes.filter((anime: any) => {
+                const day = anime.broadcast.dayOfWeek;
+                const count = taken.get(day) ?? 0;
+                if (count >= perDay) return false;
+                taken.set(day, count + 1);
+                return true;
+            });
+
+            return selected.map((anime: any) =>
                 Anime.fromPersistence(this.withGenres(anime))
             );
         } catch (error) {
