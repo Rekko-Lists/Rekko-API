@@ -19,6 +19,10 @@ import { DayPrismaRepository } from '../persistence/prisma/challenge/Day.prisma.
 // ===== EXTERNAL SERVICES (Mailer, Storage) =====
 import { EmailHandler } from '../services/mailer/nodemailer.service';
 import { CloudinaryHandler } from '../services/storage/cloudinary.service';
+import {
+    BucketHandler,
+    isBucketEnabled
+} from '../services/storage/bucket.service';
 import { ChallengeUploadHandler } from '../services/storage/challengeUpload.handler';
 import { ChallengeDataEnricher } from '../services/challenge/challengeData.enricher';
 import { ChallengeRequestParser } from '../services/challenge/challengeRequest.parser';
@@ -72,7 +76,10 @@ const challengeRepository = new ChallengePrismaRepository(
 
 // ===== EXTERNAL SERVICES INITIALIZATION =====
 const emailHandler = new EmailHandler();
-const cloudinaryHandler = new CloudinaryHandler();
+// Con un bucket configurado las subidas van ahi; si no, a Cloudinary.
+const cloudinaryHandler: CloudinaryHandler = isBucketEnabled()
+    ? new BucketHandler()
+    : new CloudinaryHandler();
 const challengeUploadHandler = new ChallengeUploadHandler(
     cloudinaryHandler
 );

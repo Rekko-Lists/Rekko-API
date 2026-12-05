@@ -55,7 +55,9 @@ export class CloudinaryHandler {
         folder: string,
         publicId: string,
         resourceType: string = 'auto',
-        format?: string
+        format?: string,
+        // Cloudinary lo detecta solo; lo usa el almacenamiento en bucket.
+        _contentType?: string
     ): Promise<CloudinaryResponse> {
         return new Promise((resolve, reject) => {
             const uploadOptions: any = {
