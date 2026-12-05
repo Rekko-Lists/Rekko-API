@@ -1,0 +1,9 @@
+node_modules
+dist
+generated
+.git
+.env*
+serviceAccountKey.json
+.mal-token.json
+.beads
+.claude

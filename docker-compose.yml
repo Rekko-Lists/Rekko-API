@@ -1,0 +1,44 @@
+# Local development stack: Postgres + API with hot reload.
+#   docker compose up --build
+# The API is published on host port 5001 because macOS AirPlay holds 5000.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: rekko
+      POSTGRES_PASSWORD: rekko
+      POSTGRES_DB: rekko
+    ports:
+      - "5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rekko -d rekko"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    env_file: .env
+    environment:
+      # These win over .env so the container always talks to the local db.
+      NODE_ENV: development
+      SERVER_PORT: "5001"
+      DATABASE_URL: postgresql://rekko:rekko@db:5432/rekko
+      # File events do not cross the Colima bind mount; poll instead.
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "5001:5001"
+    volumes:
+      - .:/app
+      - api-node-modules:/app/node_modules
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  api-node-modules:

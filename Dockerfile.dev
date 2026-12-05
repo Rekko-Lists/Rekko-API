@@ -1,0 +1,18 @@
+# Local development image. Production is built by Railway (see railway.json).
+FROM node:20-bookworm-slim
+
+# Prisma's query engine needs OpenSSL.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Source is bind-mounted by docker-compose.yml; this copy only makes the
+# image usable on its own.
+COPY . .
+
+CMD ["sh", "-c", "npx prisma generate && npx prisma migrate deploy && npm run dev"]
