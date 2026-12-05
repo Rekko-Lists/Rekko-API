@@ -6,8 +6,8 @@ export class Anime {
     private synopsis: string;
     private imgMedium: string;
     private imgLarge: string;
-    private startDate: Date;
-    private endDate: Date;
+    private startDate: Date | null;
+    private endDate: Date | null;
     private readonly malMean: number;
     private readonly malRank: number;
     private mean: number;
@@ -36,8 +36,8 @@ export class Anime {
         synopsis: string,
         imgMedium: string,
         imgLarge: string,
-        startDate: Date,
-        endDate: Date,
+        startDate: Date | null,
+        endDate: Date | null,
         malMean: number,
         malRank: number,
         mean: number,
@@ -92,8 +92,8 @@ export class Anime {
         synopsis: string;
         imgMedium: string;
         imgLarge: string;
-        startDate: Date;
-        endDate: Date;
+        startDate: Date | null;
+        endDate: Date | null;
         malMean: number;
         malRank: number;
         mean: number;
@@ -182,11 +182,11 @@ export class Anime {
         return this.synopsis;
     }
 
-    getStartDate(): Date {
+    getStartDate(): Date | null {
         return this.startDate;
     }
 
-    getEndDate(): Date {
+    getEndDate(): Date | null {
         return this.endDate;
     }
 

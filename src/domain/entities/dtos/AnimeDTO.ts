@@ -12,8 +12,8 @@ export class AnimeDTO {
     synopsis: string;
     imgMedium: string;
     imgLarge: string;
-    startDate: Date;
-    endDate: Date;
+    startDate: Date | null;
+    endDate: Date | null;
     malMean: number;
     malRank: number;
     mean: number;
@@ -41,8 +41,8 @@ export class AnimeDTO {
         synopsis: string;
         imgMedium: string;
         imgLarge: string;
-        startDate: Date;
-        endDate: Date;
+        startDate: Date | null;
+        endDate: Date | null;
         malMean: number;
         malRank: number;
         mean: number;
