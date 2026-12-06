@@ -10,14 +10,22 @@ import {
     MAIL_QUEUE,
     MailJobData,
     NEWS_QUEUE,
+    REKKAP_QUEUE,
+    DISCORD_QUEUE,
+    getDiscordQueue,
     enqueueAnimeRefresh,
     getAnimeDiscoverQueue,
     getAnimeRefreshQueue,
     getNewsQueue,
+    getRekkapQueue,
     getQueueConnection,
     isQueueEnabled
 } from './infraestructure/queue/queues';
 import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
+import {
+    seasonOf,
+    seasonRange
+} from './services/rekkap/rekkap.service';
 
 /**
  * Proceso worker: consume las colas BullMQ fuera de la API.
@@ -30,6 +38,8 @@ import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
  *                     proximas temporadas). Cola propia para que una
  *                     importacion larga no bloquee los refrescos.
  *   - news:           noticias de MyAnimeList, una vez al dia.
+ *   - rekkap:         la ultima semana de cada temporada, calcula el
+ *                     rekkap de quien tiene lista.
  */
 
 const SWEEP_JOB = 'sweep-stale';
@@ -44,6 +54,14 @@ const NEWS_JOB = 'refresh-news';
 // Todos los dias a las 02:00, hora de Madrid.
 const NEWS_CRON = '0 2 * * *';
 const NEWS_TZ = 'Europe/Madrid';
+
+const REKKAP_JOB = 'season-rekkaps';
+const DISCORD_JOB = 'episode-notices';
+// Cada 10 minutos: un aviso sale como mucho 10 minutos tarde.
+const DISCORD_EVERY_MS = 10 * 60 * 1000;
+// Cada dia a las 04:00; solo trabaja la ultima semana de la temporada.
+const REKKAP_CRON = '0 4 * * *';
+const REKKAP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function sweepStaleAnimes(): Promise<number> {
     const stale = await prisma.anime.findMany({
@@ -141,11 +159,66 @@ async function main(): Promise<void> {
         { connection, concurrency: 1 }
     );
 
+    const rekkapWorker = new Worker(
+        REKKAP_QUEUE,
+        async () => {
+            const now = new Date();
+            const { year, season } = seasonOf(now);
+            const { to } = seasonRange(year, season);
+            if (to.getTime() - now.getTime() > REKKAP_WINDOW_MS) return;
+            // La ultima semana de otono es tambien la del recap anual.
+            const withYear = season === 'fall';
+
+            const userIds = await services.rekkap.usersWithList();
+            let done = 0;
+            // De uno en uno: son consultas pequenas y no hay prisa.
+            for (const userId of userIds) {
+                try {
+                    await services.rekkap.refreshSeason(
+                        userId,
+                        year,
+                        season
+                    );
+                    if (withYear) {
+                        await services.rekkap.refreshSeason(
+                            userId,
+                            year,
+                            'year'
+                        );
+                    }
+                    done++;
+                } catch (err) {
+                    console.error(
+                        `[worker] rekkap for user ${userId} failed:`,
+                        (err as Error).message
+                    );
+                }
+            }
+            console.log(
+                `[worker] rekkap ${season} ${year}: ${done} of ${userIds.length} users`
+            );
+        },
+        { connection, concurrency: 1, lockDuration: 5 * 60 * 1000 }
+    );
+
+    const discordWorker = new Worker(
+        DISCORD_QUEUE,
+        async () => {
+            const sent = await services.discord.sendEpisodeNotices();
+            if (sent > 0) {
+                console.log(`[worker] discord: ${sent} episode notices`);
+            }
+        },
+        { connection, concurrency: 1 }
+    );
+
     for (const worker of [
+        discordWorker,
         mailWorker,
         animeWorker,
         discoverWorker,
-        newsWorker
+        newsWorker,
+        rekkapWorker
     ]) {
         worker.on('failed', (job, err) => {
             console.error(
@@ -202,6 +275,18 @@ async function main(): Promise<void> {
         { jobId: 'news-on-boot' }
     );
 
+    await getRekkapQueue().upsertJobScheduler(
+        REKKAP_JOB,
+        { pattern: REKKAP_CRON, tz: NEWS_TZ },
+        { name: REKKAP_JOB }
+    );
+
+    await getDiscordQueue().upsertJobScheduler(
+        DISCORD_JOB,
+        { every: DISCORD_EVERY_MS },
+        { name: DISCORD_JOB }
+    );
+
     console.log(
         `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE}, ${ANIME_DISCOVER_QUEUE}, ${NEWS_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
     );
@@ -220,7 +305,9 @@ async function main(): Promise<void> {
             mailWorker.close(),
             animeWorker.close(),
             discoverWorker.close(),
-            newsWorker.close()
+            newsWorker.close(),
+            rekkapWorker.close(),
+            discordWorker.close()
         ]);
         await prisma.$disconnect();
         process.exit(0);

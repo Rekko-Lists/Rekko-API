@@ -257,7 +257,7 @@ export const getPostsByMalId = catchAsync(
     }
 );
 
-const parseAnimeIds = (animeIds: unknown): number[] => {
+export const parseAnimeIds = (animeIds: unknown): number[] => {
     if (!animeIds) return [];
 
     if (Array.isArray(animeIds)) {

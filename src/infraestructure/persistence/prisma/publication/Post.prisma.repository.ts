@@ -49,10 +49,21 @@ export class PostPrismaRepository implements PostRepository {
     ): Record<string, any> {
         const createdAt = findOptions.filters?.createdAt;
         const typeFilter = (findOptions.filters as any)?.type?.eq;
-        const type =
-            typeFilter === 'POST' || typeFilter === 'RECOMMENDATION'
+        // Sin filtro de comunidad solo salen los posts publicos: los de
+        // una comunidad se piden con su id.
+        const communityFilter = Number(
+            (findOptions.filters as any)?.communityId?.eq
+        );
+        const type = {
+            communityId:
+                Number.isInteger(communityFilter) && communityFilter > 0
+                    ? communityFilter
+                    : null,
+            ...(typeFilter === 'POST' ||
+            typeFilter === 'RECOMMENDATION'
                 ? { type: typeFilter }
-                : {};
+                : {})
+        };
         if (!createdAt) return type;
 
         return {
@@ -200,7 +211,8 @@ export class PostPrismaRepository implements PostRepository {
         description: string | null,
         photo: string | null,
         animeIds: number[],
-        type: 'POST' | 'RECOMMENDATION' = 'POST'
+        type: 'POST' | 'RECOMMENDATION' = 'POST',
+        communityId: number | null = null
     ): Promise<Post> {
         try {
             const uniqueMalIds = [...new Set(animeIds)];
@@ -214,6 +226,7 @@ export class PostPrismaRepository implements PostRepository {
                             description,
                             photo,
                             type,
+                            communityId,
                             likes: 0
                         }
                     });
@@ -320,7 +333,7 @@ export class PostPrismaRepository implements PostRepository {
             if (postIds.length === 0) return [];
 
             const posts = await this.db.post.findMany({
-                where: { postId: { in: postIds } },
+                where: { postId: { in: postIds }, communityId: null },
                 include: POST_INCLUDE
             });
 
@@ -348,6 +361,7 @@ export class PostPrismaRepository implements PostRepository {
             const [posts, total] = await Promise.all([
                 this.db.post.findMany({
                     where: {
+                        communityId: null,
                         user: {
                             username: {
                                 equals: username,
@@ -362,6 +376,7 @@ export class PostPrismaRepository implements PostRepository {
                 }),
                 this.db.post.count({
                     where: {
+                        communityId: null,
                         user: {
                             username: {
                                 equals: username,
@@ -447,6 +462,7 @@ export class PostPrismaRepository implements PostRepository {
             const [posts, total] = await Promise.all([
                 this.db.post.findMany({
                     where: {
+                        communityId: null,
                         animes: {
                             some: {
                                 anime: {
@@ -462,6 +478,7 @@ export class PostPrismaRepository implements PostRepository {
                 }),
                 this.db.post.count({
                     where: {
+                        communityId: null,
                         animes: {
                             some: {
                                 anime: {
@@ -493,6 +510,7 @@ export class PostPrismaRepository implements PostRepository {
         try {
             const posts = await this.db.post.findMany({
                 where: {
+                    communityId: null,
                     title: {
                         contains: query,
                         mode: 'insensitive'

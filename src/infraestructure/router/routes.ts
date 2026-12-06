@@ -10,6 +10,9 @@ import malRouter from './anime/mal.routes';
 import searchRouter from './search/search.routes';
 import newsRouter from './news/news.routes';
 import adminRouter from './moderation/admin.routes';
+import rekkapRouter from './rekkap/rekkap.routes';
+import communityRouter from './community/community.routes';
+import discordRouter from './discord/discord.routes';
 import {
     authAuthMiddleware,
     userAuthMiddleware
@@ -31,5 +34,8 @@ router.use('/post', postRouter);
 router.use('/comment', commentRouter);
 router.use('/challenges', challengeRouter);
 router.use('/admin', adminRouter);
+router.use('/rekkap', rekkapRouter);
+router.use('/community', communityRouter);
+router.use('/discord', discordRouter);
 
 export default router;

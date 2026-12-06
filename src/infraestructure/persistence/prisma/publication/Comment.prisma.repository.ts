@@ -235,7 +235,8 @@ export class CommentPrismaRepository implements CommentRepository {
                 user: comment.user
                     ? {
                           username: comment.user.username,
-                          profileImage: comment.user.profileImage
+                          profileImage: comment.user.profileImage,
+                          role: comment.user.role
                       }
                     : undefined,
                 hasReplies: replyCount > 0,
