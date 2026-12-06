@@ -361,10 +361,18 @@ model UserWatchAnime {
   animeId          Int        @map("anime_id")
   numEpisodes      Int        @map("num_episodes")
   state            AnimeState
+  // Fechas para los rekkaps. NULL = desconocida (filas antiguas o importadas
+  // sin fecha); nunca se rellenan con una fecha inventada.
+  createdAt        DateTime?  @default(now()) @map("created_at")
+  updatedAt        DateTime?  @map("updated_at")
+  startedAt        DateTime?  @map("started_at")
+  finishedAt       DateTime?  @map("finished_at")
+  droppedAt        DateTime?  @map("dropped_at")
   anime            Anime      @relation(fields: [animeId], references: [animeId], onDelete: Cascade)
   user             User       @relation(fields: [userId], references: [userId], onDelete: Cascade)
 
   @@unique([userId, animeId])
+  @@index([userId, updatedAt])
   @@map("user_watch_anime")
 }
 

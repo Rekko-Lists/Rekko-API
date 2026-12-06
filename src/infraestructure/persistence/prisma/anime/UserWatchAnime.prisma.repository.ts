@@ -1,5 +1,8 @@
 import { UserWatchAnime } from '../../../../domain/entities/UserWatchAnime';
-import { UserWatchAnimeRepository } from '../../../../domain/repositories/anime/UserWatchAnime.repository';
+import {
+    ImportedWatchDates,
+    UserWatchAnimeRepository
+} from '../../../../domain/repositories/anime/UserWatchAnime.repository';
 import {
     FindOptions,
     FindRepository
@@ -19,6 +22,9 @@ export class UserWatchAnimePrismaRepository implements UserWatchAnimeRepository 
             animeId: record.animeId,
             numEpisodes: record.numEpisodes,
             state: String(record.state).toLowerCase(),
+            startedAt: record.startedAt ?? null,
+            finishedAt: record.finishedAt ?? null,
+            droppedAt: record.droppedAt ?? null,
             anime: {
                 malId: record.anime.malId,
                 name: record.anime.name,
@@ -181,17 +187,86 @@ export class UserWatchAnimePrismaRepository implements UserWatchAnimeRepository 
         }
     }
 
+    /**
+     * Fechas de un cambio hecho a mano: cuentan desde ahora. `previous` es
+     * la fila que habia (null si es nueva).
+     */
+    private manualDates(
+        state: string,
+        previous: {
+            state: string;
+            startedAt: Date | null;
+            finishedAt: Date | null;
+            droppedAt: Date | null;
+        } | null
+    ) {
+        const now = new Date();
+        const stateChanged = !previous || previous.state !== state;
+        return {
+            updatedAt: now,
+            startedAt:
+                previous?.startedAt ??
+                (state !== 'PLAN_TO_WATCH' ? now : null),
+            finishedAt: stateChanged
+                ? state === 'COMPLETED'
+                    ? now
+                    : null
+                : (previous?.finishedAt ?? null),
+            droppedAt: stateChanged
+                ? state === 'DROPPED'
+                    ? now
+                    : null
+                : (previous?.droppedAt ?? null)
+        };
+    }
+
+    /**
+     * Fechas de una importacion: solo las que trae la fuente y sin pisar
+     * las que ya teniamos. No toca `updatedAt`: importar no es actividad.
+     */
+    private importedDates(
+        state: string,
+        imported: ImportedWatchDates,
+        previous: {
+            startedAt: Date | null;
+            finishedAt: Date | null;
+            droppedAt: Date | null;
+        } | null
+    ) {
+        return {
+            startedAt:
+                previous?.startedAt ?? imported.startedAt ?? null,
+            finishedAt:
+                state === 'COMPLETED'
+                    ? (previous?.finishedAt ??
+                      imported.finishedAt ??
+                      null)
+                    : null,
+            droppedAt:
+                state === 'DROPPED'
+                    ? (previous?.droppedAt ??
+                      imported.droppedAt ??
+                      null)
+                    : null
+        };
+    }
+
     async updateProgress(
         userId: number,
         animeId: number,
         numEpisodes: number,
-        state: string
+        state: string,
+        imported?: ImportedWatchDates
     ): Promise<UserWatchAnime> {
         try {
-            const existing = await this.findByUserAndAnime(
-                userId,
-                animeId
-            );
+            const existing =
+                await this.db.userWatchAnime.findFirst({
+                    where: { userId, animeId }
+                });
+            const dates = imported
+                ? this.importedDates(state, imported, existing)
+                : this.manualDates(state, existing);
+
             if (!existing) {
                 const [record] = await this.db.$transaction([
                     this.db.userWatchAnime.create({
@@ -199,7 +274,8 @@ export class UserWatchAnimePrismaRepository implements UserWatchAnimeRepository 
                             userId,
                             animeId,
                             numEpisodes,
-                            state
+                            state,
+                            ...dates
                         }
                     }),
                     this.db.anime.update({
@@ -212,12 +288,12 @@ export class UserWatchAnimePrismaRepository implements UserWatchAnimeRepository 
 
             const record = await this.db.userWatchAnime.update({
                 where: {
-                    userWatchAnimeId:
-                        existing.getUserWatchAnimeId()
+                    userWatchAnimeId: existing.userWatchAnimeId
                 },
                 data: {
                     numEpisodes,
-                    state
+                    state,
+                    ...dates
                 }
             });
             return UserWatchAnime.fromPersistence(record);

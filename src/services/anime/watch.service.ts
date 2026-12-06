@@ -1,4 +1,7 @@
-import { UserWatchAnimeRepository } from '../../domain/repositories/anime/UserWatchAnime.repository';
+import {
+    ImportedWatchDates,
+    UserWatchAnimeRepository
+} from '../../domain/repositories/anime/UserWatchAnime.repository';
 import { AnimeRepository } from '../../domain/repositories/anime/Anime.repository';
 import { AnimeService } from './anime.service';
 import { UserWatchAnime } from '../../domain/entities/UserWatchAnime';
@@ -23,7 +26,8 @@ export class WatchService {
         userId: number,
         malId: number,
         numEpisodes: number,
-        state: string
+        state: string,
+        imported?: ImportedWatchDates
     ): Promise<UserWatchAnime> {
         const anime =
             await this.animeService.getAnimeByMalId(malId);
@@ -50,7 +54,8 @@ export class WatchService {
                 userId,
                 animeId,
                 numEpisodes,
-                state
+                state,
+                imported
             );
 
         return userWatch;

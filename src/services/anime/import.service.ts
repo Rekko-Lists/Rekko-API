@@ -21,6 +21,9 @@ query ($name: String) {
         status
         progress
         score(format: POINT_10)
+        updatedAt
+        startedAt { year month day }
+        completedAt { year month day }
         media { idMal }
       }
     }
@@ -95,12 +98,19 @@ export class ImportService {
                 continue;
             }
 
+            const dates = {
+                startedAt: entry.startedAt,
+                finishedAt: entry.finishedAt,
+                droppedAt: entry.droppedAt
+            };
+
             try {
                 await this.watchService.updateProgress(
                     userId,
                     entry.malId,
                     entry.numEpisodes,
-                    entry.state
+                    entry.state,
+                    dates
                 );
             } catch (error) {
                 // Most commonly the imported progress is greater than the
@@ -110,7 +120,8 @@ export class ImportService {
                         userId,
                         entry.malId,
                         0,
-                        entry.state
+                        entry.state,
+                        dates
                     );
                 } catch (retryError) {
                     result.failed.push({
@@ -189,7 +200,11 @@ export class ImportService {
                 malId,
                 state,
                 numEpisodes: this.toInt(raw?.my_watched_episodes),
-                score: this.clampScore(this.toInt(raw?.my_score))
+                score: this.clampScore(this.toInt(raw?.my_score)),
+                startedAt: this.parseMalDate(raw?.my_start_date),
+                finishedAt: this.parseMalDate(raw?.my_finish_date),
+                // El export de MAL no dice cuando se abandono.
+                droppedAt: null
             });
         }
 
@@ -261,12 +276,70 @@ export class ImportService {
                     numEpisodes: this.toInt(rawEntry?.progress),
                     score: this.clampScore(
                         this.toInt(rawEntry?.score)
-                    )
+                    ),
+                    startedAt: this.parseFuzzyDate(
+                        rawEntry?.startedAt
+                    ),
+                    finishedAt: this.parseFuzzyDate(
+                        rawEntry?.completedAt
+                    ),
+                    // AniList no guarda la fecha de abandono; la ultima
+                    // edicion de la entrada es la mejor aproximacion.
+                    droppedAt:
+                        state === 'DROPPED'
+                            ? this.parseUnixSeconds(
+                                  rawEntry?.updatedAt
+                              )
+                            : null
                 });
             }
         }
 
         return entries;
+    }
+
+    /** `YYYY-MM-DD`; MAL usa `0000-00-00` cuando no hay fecha. */
+    private parseMalDate(value: unknown): Date | null {
+        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(
+            String(value ?? '').trim()
+        );
+        if (!match) return null;
+        return this.buildDate(
+            Number(match[1]),
+            Number(match[2]),
+            Number(match[3])
+        );
+    }
+
+    /** Fecha de AniList: cualquiera de sus partes puede faltar. */
+    private parseFuzzyDate(value: any): Date | null {
+        if (!value?.year) return null;
+        return this.buildDate(
+            Number(value.year),
+            Number(value.month) || 1,
+            Number(value.day) || 1
+        );
+    }
+
+    private parseUnixSeconds(value: unknown): Date | null {
+        const seconds = Number(value);
+        if (!Number.isFinite(seconds) || seconds <= 0) return null;
+        return new Date(seconds * 1000);
+    }
+
+    private buildDate(
+        year: number,
+        month: number,
+        day: number
+    ): Date | null {
+        // MAL permite fechas parciales (mes o dia a 00).
+        if (year < 1950 || year > 2100) return null;
+        const date = new Date(
+            Date.UTC(year, Math.max(1, month) - 1, Math.max(1, day))
+        );
+        if (Number.isNaN(date.getTime())) return null;
+        // Una fecha futura es un dato roto, no una fecha.
+        return date.getTime() > Date.now() ? null : date;
     }
 
     private toInt(value: unknown): number {
