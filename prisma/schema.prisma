@@ -95,6 +95,9 @@ model User {
   userSocialAccount       UserSocialAccount[]
   userWatchAnime          UserWatchAnime[]
   postReports             PostReport[]
+  rekkaps                 Rekkap[]
+  communitiesOwned        Community[]
+  communityMemberships    CommunityMember[]
 
   @@index([reputation])
   @@map("user")
@@ -123,8 +126,12 @@ model Post {
   user         User?          @relation(fields: [userId], references: [userId])
   userLikePost UserLikePost[]
   reports      PostReport[]
+  // Con comunidad, el post vive solo dentro de ella (no sale en el feed).
+  communityId  Int?           @map("community_id")
+  community    Community?     @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
 
   @@index([type, createdAt])
+  @@index([communityId, createdAt])
   @@map("post")
 }
 
@@ -485,4 +492,85 @@ model PostReport {
   @@unique([postId, reporterId])
   @@index([reporterId, createdAt])
   @@map("post_report")
+}
+
+// Resumen calculado de un usuario para un periodo: 'winter' | 'spring' |
+// 'summer' | 'fall' (rekkap de temporada) o 'year' (recap anual).
+model Rekkap {
+  rekkapId    Int      @id @default(autoincrement()) @map("rekkap_id")
+  userId      Int      @map("user_id")
+  year        Int
+  period      String   @db.VarChar(8)
+  data        Json
+  generatedAt DateTime @default(now()) @map("generated_at")
+  user        User     @relation(fields: [userId], references: [userId], onDelete: Cascade)
+
+  @@unique([userId, year, period])
+  @@map("rekkap")
+}
+
+model Community {
+  communityId       Int               @id @default(autoincrement()) @map("community_id")
+  slug              String            @unique @db.VarChar(40)
+  name              String            @db.VarChar(60)
+  description       String?           @db.VarChar(500)
+  rules             String?           @db.VarChar(2000)
+  icon              String?
+  iconPublicId      String?           @map("icon_public_id")
+  banner            String?
+  bannerPublicId    String?           @map("banner_public_id")
+  accentColor       String?           @map("accent_color") @db.VarChar(7)
+  // Plan de la comunidad; sus limites estan en config/communityPlans.ts.
+  plan              String            @default("FREE") @db.VarChar(16)
+  ownerId           Int               @map("owner_id")
+  // Webhook de Discord donde se anuncian los posts. Es un secreto.
+  discordWebhookUrl String?           @map("discord_webhook_url")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  owner             User              @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
+  members           CommunityMember[]
+  tags              CommunityTag[]
+  posts             Post[]
+
+  @@map("community")
+}
+
+model CommunityMember {
+  communityId Int                  @map("community_id")
+  userId      Int                  @map("user_id")
+  // OWNER, MOD o MEMBER.
+  role        String               @default("MEMBER") @db.VarChar(16)
+  alias       String?              @db.VarChar(32)
+  joinedAt    DateTime             @default(now()) @map("joined_at")
+  community   Community            @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+  user        User                 @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  tags        CommunityMemberTag[]
+
+  @@id([communityId, userId])
+  @@index([userId])
+  @@map("community_member")
+}
+
+model CommunityTag {
+  tagId       Int                  @id @default(autoincrement()) @map("tag_id")
+  communityId Int                  @map("community_id")
+  name        String               @db.VarChar(24)
+  color       String               @db.VarChar(7)
+  position    Int                  @default(0)
+  community   Community            @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+  members     CommunityMemberTag[]
+
+  @@unique([communityId, name])
+  @@map("community_tag")
+}
+
+model CommunityMemberTag {
+  communityId Int             @map("community_id")
+  userId      Int             @map("user_id")
+  tagId       Int             @map("tag_id")
+  member      CommunityMember @relation(fields: [communityId, userId], references: [communityId, userId], onDelete: Cascade)
+  tag         CommunityTag    @relation(fields: [tagId], references: [tagId], onDelete: Cascade)
+
+  @@id([communityId, userId, tagId])
+  @@index([tagId])
+  @@map("community_member_tag")
 }

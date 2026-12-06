@@ -1,4 +1,6 @@
 import { prisma } from '../database/prisma.client';
+import { RekkapService } from '../../services/rekkap/rekkap.service';
+import { CommunityService } from '../../services/community/community.service';
 import { ModerationService } from '../../services/moderation/moderation.service';
 
 // ===== REPOSITORIES =====
@@ -185,6 +187,8 @@ const challengeService = new ChallengeService(
 const newsService = new NewsService(newsRepository);
 
 // ===== CONTAINER EXPORT =====
+const rekkapService = new RekkapService();
+const communityService = new CommunityService(cloudinaryHandler);
 const moderationService = new ModerationService();
 
 export const container = {
@@ -230,7 +234,9 @@ export const container = {
         recommendations: recommendationsService,
         challenge: challengeService,
         news: newsService,
-        moderation: moderationService
+        moderation: moderationService,
+        rekkap: rekkapService,
+        community: communityService
     }
 } as const;
 

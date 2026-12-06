@@ -1,0 +1,97 @@
+import { Router } from 'express';
+import {
+    createCommunity,
+    createCommunityPost,
+    createTag,
+    deleteCommunity,
+    deleteCommunityPost,
+    deleteTag,
+    getCommunity,
+    getCommunityPosts,
+    getMembers,
+    joinCommunity,
+    kickMember,
+    leaveCommunity,
+    listCommunities,
+    myCommunities,
+    setMemberRole,
+    setMemberTags,
+    setMyAlias,
+    updateCommunity,
+    updateTag,
+    uploadBanner,
+    uploadIcon
+} from '../../../controllers/community/community.controller';
+import {
+    authMiddleware,
+    optionalAuthMiddleware
+} from '../../../middlewares/auth.middleware';
+import { emailVerifyMiddleware } from '../../../middlewares/emailVerify.middleware';
+import { parseQueryOptions } from '../../../middlewares/queryOptions.middleware';
+import {
+    uploadMiddleware,
+    validateImageType
+} from '../../../middlewares/upload.middleware';
+
+const router = Router();
+
+router
+    .route('/')
+    .get(listCommunities)
+    // Crear una comunidad es contenido publico: email verificado.
+    .post(authMiddleware, emailVerifyMiddleware, createCommunity);
+
+router.route('/mine').get(authMiddleware, myCommunities);
+
+router
+    .route('/:slug')
+    .get(optionalAuthMiddleware, getCommunity)
+    .patch(authMiddleware, updateCommunity)
+    .delete(authMiddleware, deleteCommunity);
+
+router
+    .route('/:slug/icon')
+    .post(authMiddleware, uploadMiddleware.single('image'), uploadIcon);
+router
+    .route('/:slug/banner')
+    .post(authMiddleware, uploadMiddleware.single('image'), uploadBanner);
+
+router
+    .route('/:slug/join')
+    .post(authMiddleware, joinCommunity)
+    .delete(authMiddleware, leaveCommunity);
+
+router.route('/:slug/me').patch(authMiddleware, setMyAlias);
+
+router.route('/:slug/members').get(getMembers);
+router
+    .route('/:slug/members/:username')
+    .delete(authMiddleware, kickMember);
+router
+    .route('/:slug/members/:username/role')
+    .patch(authMiddleware, setMemberRole);
+router
+    .route('/:slug/members/:username/tags')
+    .put(authMiddleware, setMemberTags);
+
+router.route('/:slug/tags').post(authMiddleware, createTag);
+router
+    .route('/:slug/tags/:tagId')
+    .patch(authMiddleware, updateTag)
+    .delete(authMiddleware, deleteTag);
+
+router
+    .route('/:slug/posts')
+    .get(optionalAuthMiddleware, parseQueryOptions, getCommunityPosts)
+    .post(
+        authMiddleware,
+        emailVerifyMiddleware,
+        uploadMiddleware.single('postImage'),
+        validateImageType('postImage'),
+        createCommunityPost
+    );
+router
+    .route('/:slug/posts/:postId')
+    .delete(authMiddleware, deleteCommunityPost);
+
+export default router;

@@ -14,6 +14,8 @@ export const ANIME_REFRESH_QUEUE = 'anime-refresh';
 export const ANIME_DISCOVER_QUEUE = 'anime-discover';
 // Noticias de MyAnimeList: un scrape al dia.
 export const NEWS_QUEUE = 'news';
+// Rekkaps: se precalculan los ultimos dias de cada temporada.
+export const REKKAP_QUEUE = 'rekkap';
 
 export interface MailJobData {
     from: string;
@@ -86,6 +88,20 @@ export function getAnimeDiscoverQueue(): Queue {
 }
 
 let newsQueue: Queue | null = null;
+
+let rekkapQueue: Queue | undefined;
+
+export function getRekkapQueue(): Queue {
+    rekkapQueue ??= new Queue(REKKAP_QUEUE, {
+        connection: getQueueConnection(),
+        defaultJobOptions: {
+            attempts: 1,
+            removeOnComplete: true,
+            removeOnFail: { age: 24 * 3600, count: 50 }
+        }
+    });
+    return rekkapQueue;
+}
 
 export function getNewsQueue(): Queue {
     newsQueue ??= new Queue(NEWS_QUEUE, {

@@ -34,7 +34,8 @@ export class PostService {
     async createPost(
         userId: number,
         input: CreatePostInput,
-        file?: Express.Multer.File
+        file?: Express.Multer.File,
+        communityId: number | null = null
     ): Promise<Post> {
         let photoUrl: string | null = null;
 
@@ -68,7 +69,8 @@ export class PostService {
             input.description || null,
             photoUrl,
             input.animeIds || [],
-            input.type
+            input.type,
+            communityId
         );
 
         return post;
