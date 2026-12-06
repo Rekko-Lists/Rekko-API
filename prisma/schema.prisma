@@ -100,6 +100,7 @@ model User {
   communitiesDisabled     Community[]             @relation("CommunityDisabledBy")
   communityReports        CommunityReport[]
   communityMemberships    CommunityMember[]
+  chatMessages            CommunityChatMessage[]
   sanctions               UserSanction[]
   sanctionsIssued         UserSanction[]          @relation("SanctionIssuer")
 
@@ -545,6 +546,11 @@ model Community {
   disabledReason    String?           @map("disabled_reason") @db.VarChar(280)
   disabledById      Int?              @map("disabled_by_id")
   disabledBy        User?             @relation("CommunityDisabledBy", fields: [disabledById], references: [userId], onDelete: SetNull)
+  // Chat general: se puede apagar, y el modo lento es la espera en
+  // segundos entre dos mensajes de la misma persona.
+  chatEnabled       Boolean           @default(true) @map("chat_enabled")
+  chatSlowmode      Int               @default(10) @map("chat_slowmode")
+  chatMessages      CommunityChatMessage[]
   reports           CommunityReport[]
   owner             User              @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
   members           CommunityMember[]
@@ -559,7 +565,7 @@ model Community {
 model CommunityMember {
   communityId Int                  @map("community_id")
   userId      Int                  @map("user_id")
-  // OWNER, MOD o MEMBER.
+  // OWNER o MEMBER. Lo que antes era MOD ahora es una tag con permisos.
   role        String               @default("MEMBER") @db.VarChar(16)
   alias       String?              @db.VarChar(32)
   joinedAt    DateTime             @default(now()) @map("joined_at")
@@ -607,6 +613,10 @@ model CommunityTag {
   name        String               @db.VarChar(24)
   color       String               @db.VarChar(7)
   position    Int                  @default(0)
+  // Lo que puede hacer quien la lleva (ver communityAccess.ts).
+  permissions String[]             @default([])
+  // Se da sola a quien entra en la comunidad.
+  isDefault   Boolean              @default(false) @map("is_default")
   community   Community            @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
   members     CommunityMemberTag[]
 
@@ -672,4 +682,18 @@ model UserSanction {
 
   @@index([userId, createdAt])
   @@map("user_sanction")
+}
+
+model CommunityChatMessage {
+  messageId   Int       @id @default(autoincrement()) @map("message_id")
+  communityId Int       @map("community_id")
+  userId      Int?      @map("user_id")
+  body        String    @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  community   Community @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+  user        User?     @relation(fields: [userId], references: [userId], onDelete: SetNull)
+
+  @@index([communityId, messageId])
+  @@index([communityId, userId, messageId])
+  @@map("community_chat_message")
 }

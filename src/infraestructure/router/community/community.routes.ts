@@ -17,7 +17,10 @@ import {
     leaveCommunity,
     listCommunities,
     myCommunities,
-    setMemberRole,
+    reorderTags,
+    readChat,
+    sendChatMessage,
+    deleteChatMessage,
     setMemberTags,
     setMyAlias,
     updateCommunity,
@@ -97,9 +100,7 @@ router.route('/:slug/members').get(getMembers);
 router
     .route('/:slug/members/:username')
     .delete(authMiddleware, kickMember);
-router
-    .route('/:slug/members/:username/role')
-    .patch(authMiddleware, setMemberRole);
+router.route('/:slug/tags/order').put(authMiddleware, reorderTags);
 router
     .route('/:slug/members/:username/tags')
     .put(authMiddleware, setMemberTags);
@@ -130,6 +131,15 @@ router
 router
     .route('/:slug/posts/:postId')
     .delete(authMiddleware, deleteCommunityPost);
+
+// Chat general: solo miembros. Publicar pide email verificado, como un post.
+router
+    .route('/:slug/chat')
+    .get(authMiddleware, readChat)
+    .post(authMiddleware, emailVerifyMiddleware, sendChatMessage);
+router
+    .route('/:slug/chat/:messageId')
+    .delete(authMiddleware, deleteChatMessage);
 
 // Discord: bot del servidor, canal, animes seguidos y watch parties.
 router

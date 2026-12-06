@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { communityAccess } from '../community/communityAccess';
 import { prisma } from '../../infraestructure/database/prisma.client';
 import {
     ConflictError,
@@ -191,18 +192,17 @@ export class DiscordService {
             where: { slug: String(slug).toLowerCase() }
         });
         if (!community) throw new NotFoundError('Community');
-        const member = await this.db.communityMember.findUnique({
-            where: {
-                communityId_userId: {
-                    communityId: community.communityId,
-                    userId
-                }
-            }
-        });
+        const access = await communityAccess(
+            community.communityId,
+            userId,
+            siteRole,
+            this.db
+        );
+        // "Mods" son ahora quienes llevan una tag con algun permiso.
         const ok =
-            member?.role === 'OWNER' ||
-            (allowMods && member?.role === 'MOD') ||
-            siteRole === 'ADMIN';
+            access.isOwner ||
+            access.isStaff ||
+            (allowMods && access.permissions.size > 0);
         if (!ok) {
             throw new ForbiddenError(
                 'Only the community team can do this'

@@ -3,6 +3,7 @@ import { RekkapService } from '../../services/rekkap/rekkap.service';
 import { CommunityService } from '../../services/community/community.service';
 import { DiscordService } from '../../services/discord/discord.service';
 import { ModerationService } from '../../services/moderation/moderation.service';
+import { CommunityChatService } from '../../services/community/communityChat.service';
 import { SanctionService } from '../../services/moderation/sanction.service';
 
 // ===== REPOSITORIES =====
@@ -238,6 +239,7 @@ export const container = {
         news: newsService,
         moderation: moderationService,
         sanction: new SanctionService(),
+        communityChat: new CommunityChatService(),
         rekkap: rekkapService,
         community: communityService,
         discord: new DiscordService(watchService)

@@ -2,13 +2,14 @@ import { Request, Response } from 'express';
 import { catchAsync } from '../../utils/http/catchAsync';
 import { ok } from '../../utils/http/response';
 import { ValidationError } from '../../exceptions/exceptions';
+import { chatMessageSchema } from '../../services/community/communityChat.service';
 import { createPostSchema } from '../../domain/schemas/publication/post.schemas';
 import { parseAnimeIds } from '../publication/post.controller';
 import {
     aliasSchema,
     createCommunitySchema,
     linkSchema,
-    memberRoleSchema,
+    tagOrderSchema,
     memberTagsSchema,
     tagSchema,
     updateCommunitySchema,
@@ -108,6 +109,8 @@ export const updateCommunity = catchAsync(
             req.user!.role,
             input
         );
+        // Los ajustes del chat se cachean por sala.
+        req.container!.services.communityChat.forget(slugOf(req));
         ok(res, 'Community updated');
     }
 );
@@ -200,17 +203,16 @@ export const setMyAlias = catchAsync(
     }
 );
 
-export const setMemberRole = catchAsync(
+export const reorderTags = catchAsync(
     async (req: Request, res: Response) => {
-        const { role } = memberRoleSchema.parse(req.body);
-        await req.container!.services.community.setMemberRole(
+        const { tagIds } = tagOrderSchema.parse(req.body ?? {});
+        await req.container!.services.community.reorderTags(
             slugOf(req),
             req.user!.userId,
             req.user!.role,
-            String(req.params.username),
-            role
+            tagIds
         );
-        ok(res, 'Role updated');
+        ok(res, 'Tags reordered');
     }
 );
 
@@ -407,5 +409,56 @@ export const deleteLink = catchAsync(
             idOf(req.params.linkId, 'link')
         );
         ok(res, 'Link deleted');
+    }
+);
+
+function cursorOf(value: unknown): number | undefined {
+    if (value === undefined) return undefined;
+    const id = Number(value);
+    return Number.isInteger(id) && id >= 0 ? id : undefined;
+}
+
+export const readChat = catchAsync(
+    async (req: Request, res: Response) => {
+        ok(
+            res,
+            'Chat',
+            await req.container!.services.communityChat.read(
+                slugOf(req),
+                req.user!.userId,
+                {
+                    after: cursorOf(req.query.after),
+                    before: cursorOf(req.query.before)
+                }
+            )
+        );
+    }
+);
+
+export const sendChatMessage = catchAsync(
+    async (req: Request, res: Response) => {
+        const { body } = chatMessageSchema.parse(req.body ?? {});
+        ok(
+            res,
+            'Message sent',
+            await req.container!.services.communityChat.send(
+                slugOf(req),
+                req.user!.userId,
+                req.user!.role,
+                body
+            )
+        );
+    }
+);
+
+export const deleteChatMessage = catchAsync(
+    async (req: Request, res: Response) => {
+        await req.container!.services.communityChat.remove(
+            slugOf(req),
+            req.user!.userId,
+            req.user!.role,
+            idOf(req.params.messageId, 'message')
+        );
+        ok(res, 'Message removed');
     }
 );
