@@ -26,6 +26,10 @@ export interface ImportEntry {
     state: WatchStateValue;
     numEpisodes: number;
     score: number; // 0 means "no score"
+    // Fechas que conoce la fuente; null si no las da.
+    startedAt: Date | null;
+    finishedAt: Date | null;
+    droppedAt: Date | null;
 }
 
 export interface ImportResult {

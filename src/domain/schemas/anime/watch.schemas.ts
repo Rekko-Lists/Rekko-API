@@ -35,6 +35,9 @@ export const userWatchListItemSchema = z.object({
     animeId: z.number(),
     numEpisodes: z.number(),
     state: z.string(),
+    startedAt: z.date().nullable().optional(),
+    finishedAt: z.date().nullable().optional(),
+    droppedAt: z.date().nullable().optional(),
     anime: z.object({
         malId: z.number(),
         name: z.string(),

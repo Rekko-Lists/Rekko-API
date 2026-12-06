@@ -5,6 +5,17 @@ import {
 } from '../../schemas/find.schemas';
 import { UserWatchListItem } from '../../schemas/anime/watch.schemas';
 
+/**
+ * Fechas que trae una importacion (MyAnimeList, AniList). Con este objeto
+ * presente el cambio no cuenta como actividad de hoy: solo se guardan las
+ * fechas que la fuente conoce.
+ */
+export interface ImportedWatchDates {
+    startedAt?: Date | null;
+    finishedAt?: Date | null;
+    droppedAt?: Date | null;
+}
+
 export interface UserWatchAnimeRepository {
     create(
         entity: UserWatchAnime
@@ -31,6 +42,7 @@ export interface UserWatchAnimeRepository {
         userId: number,
         animeId: number,
         numEpisodes: number,
-        state: string
+        state: string,
+        imported?: ImportedWatchDates
     ): Promise<UserWatchAnime>;
 }
