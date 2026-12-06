@@ -78,7 +78,8 @@ export const getCommunity = catchAsync(
         ok(res, 'Community', {
             community: await req.container!.services.community.get(
                 slugOf(req),
-                req.user?.userId
+                req.user?.userId,
+                req.user?.role
             )
         });
     }
@@ -282,7 +283,11 @@ export const deleteTag = catchAsync(
 export const getCommunityPosts = catchAsync(
     async (req: Request, res: Response) => {
         const { services } = req.container!;
-        const community = await services.community.get(slugOf(req));
+        const community = await services.community.get(
+            slugOf(req),
+            req.user?.userId,
+            req.user?.role
+        );
         const findOptions = (req as any).findOptions;
         findOptions.filters = {
             ...(findOptions.filters ?? {}),
@@ -329,7 +334,8 @@ export const createCommunityPost = catchAsync(
             title: req.body.title,
             description: req.body.description,
             animeIds: parseAnimeIds(req.body.animeIds),
-            type: req.body.type || undefined
+            type: req.body.type || undefined,
+            spoiler: req.body.spoiler === 'true' || req.body.spoiler === true
         });
 
         const post = await services.post.createPost(

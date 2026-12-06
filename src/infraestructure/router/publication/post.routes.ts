@@ -10,7 +10,7 @@ import {
     likePost,
     unlikePost
 } from '../../../controllers/publication/post.controller';
-import { reportPost } from '../../../controllers/moderation/moderation.controller';
+import { reportPost, setPostSpoiler } from '../../../controllers/moderation/moderation.controller';
 
 import { parseQueryOptions } from '../../../middlewares/queryOptions.middleware';
 
@@ -65,6 +65,9 @@ router
     .delete(authMiddleware, deletePost);
 
 router.route('/:postid/report').post(authMiddleware, reportPost);
+router
+    .route('/:postid/spoiler')
+    .patch(authMiddleware, setPostSpoiler);
 
 router
     .route('/:postid/like')

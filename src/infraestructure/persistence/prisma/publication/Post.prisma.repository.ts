@@ -212,7 +212,8 @@ export class PostPrismaRepository implements PostRepository {
         photo: string | null,
         animeIds: number[],
         type: 'POST' | 'RECOMMENDATION' = 'POST',
-        communityId: number | null = null
+        communityId: number | null = null,
+        spoiler = false
     ): Promise<Post> {
         try {
             const uniqueMalIds = [...new Set(animeIds)];
@@ -227,6 +228,7 @@ export class PostPrismaRepository implements PostRepository {
                             photo,
                             type,
                             communityId,
+                            spoiler,
                             likes: 0
                         }
                     });

@@ -151,6 +151,19 @@ async function main(): Promise<void> {
     const newsWorker = new Worker(
         NEWS_QUEUE,
         async () => {
+            // Aprovecha la pasada diaria: caduca avisos, sanciones y
+            // reportes viejos y borra las cuentas baneadas hace un mes.
+            try {
+                const cleaned = await services.sanction.cleanup();
+                console.log(
+                    `[worker] moderation cleanup: ${JSON.stringify(cleaned)}`
+                );
+            } catch (err) {
+                console.error(
+                    '[worker] moderation cleanup failed:',
+                    (err as Error).message
+                );
+            }
             const result = await services.news.refreshFromMal();
             console.log(
                 `[worker] news: ${result.saved} new of ${result.seen} seen`

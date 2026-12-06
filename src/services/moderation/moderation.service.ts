@@ -24,6 +24,10 @@ export const createReportSchema = z.object({
     note: z.string().trim().max(280).optional()
 });
 
+export const disableCommunitySchema = z.object({
+    reason: z.string().trim().min(3).max(280)
+});
+
 export const setRoleSchema = z.object({ role: userRole });
 
 // Tope de reportes por usuario y dia: corta el spam sin tabla aparte.
@@ -36,6 +40,7 @@ export interface ReportedPost {
     description: string | null;
     photo: string | null;
     type: string;
+    spoiler: boolean;
     createdAt: Date;
     author: string | null;
     reports: number;
@@ -115,6 +120,7 @@ export class ModerationService {
                        p.description,
                        p.photo,
                        p.type,
+                       p.spoiler,
                        p.created_at       AS "createdAt",
                        u.username         AS author,
                        COUNT(*)::int      AS reports,
@@ -157,6 +163,156 @@ export class ModerationService {
     async dismissReports(postId: number): Promise<number> {
         const result = await this.db.postReport.deleteMany({
             where: { postId }
+        });
+        return result.count;
+    }
+
+    private async communityBySlug(slug: string) {
+        const community = await this.db.community.findUnique({
+            where: { slug: String(slug).toLowerCase() },
+            select: {
+                communityId: true,
+                ownerId: true,
+                disabledAt: true
+            }
+        });
+        if (!community) throw new NotFoundError('Community', slug);
+        return community;
+    }
+
+    async reportCommunity(
+        slug: string,
+        reporterId: number,
+        input: z.infer<typeof createReportSchema>
+    ): Promise<void> {
+        const community = await this.communityBySlug(slug);
+        if (community.ownerId === reporterId) {
+            throw new ValidationError(
+                'You cannot report your own community.'
+            );
+        }
+
+        const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+        const recent = await this.db.communityReport.count({
+            where: { reporterId, createdAt: { gte: since } }
+        });
+        if (recent >= MAX_REPORTS_PER_DAY) {
+            throw new ConflictError(
+                'You have reached the daily report limit.'
+            );
+        }
+
+        await this.db.communityReport.upsert({
+            where: {
+                communityId_reporterId: {
+                    communityId: community.communityId,
+                    reporterId
+                }
+            },
+            update: { reason: input.reason, note: input.note || null },
+            create: {
+                communityId: community.communityId,
+                reporterId,
+                reason: input.reason,
+                note: input.note || null
+            }
+        });
+    }
+
+    /**
+     * Cola de comunidades: las reportadas que siguen abiertas primero y,
+     * despues, las inhabilitadas que esperan a que un admin decida.
+     */
+    async getCommunityQueue(): Promise<any[]> {
+        return this.db.$queryRaw<any[]>`
+            SELECT c.slug,
+                   c.name,
+                   c.description,
+                   c.icon,
+                   c.accent_color      AS "accentColor",
+                   c.created_at        AS "createdAt",
+                   o.username          AS owner,
+                   (SELECT COUNT(*)::int FROM community_member m
+                     WHERE m.community_id = c.community_id) AS members,
+                   (SELECT COUNT(*)::int FROM post p
+                     WHERE p.community_id = c.community_id) AS posts,
+                   c.disabled_at       AS "disabledAt",
+                   c.disabled_reason   AS "disabledReason",
+                   d.username          AS "disabledBy",
+                   COUNT(r.report_id)::int AS reports,
+                   MAX(r.created_at)   AS "lastReportAt",
+                   COALESCE(
+                       ARRAY_AGG(DISTINCT r.reason)
+                           FILTER (WHERE r.reason IS NOT NULL),
+                       '{}'
+                   )                   AS reasons,
+                   COALESCE(
+                       (ARRAY_AGG(r.note ORDER BY r.created_at DESC)
+                           FILTER (WHERE r.note IS NOT NULL))[1:5],
+                       '{}'
+                   )                   AS notes
+              FROM community c
+              JOIN "user" o ON o.user_id = c.owner_id
+              LEFT JOIN "user" d ON d.user_id = c.disabled_by_id
+              LEFT JOIN community_report r
+                     ON r.community_id = c.community_id
+             GROUP BY c.community_id, o.username, d.username
+            HAVING COUNT(r.report_id) > 0 OR c.disabled_at IS NOT NULL
+             ORDER BY (c.disabled_at IS NOT NULL) ASC,
+                      reports DESC,
+                      "lastReportAt" DESC NULLS LAST
+             LIMIT 100
+        `;
+    }
+
+    /** Admins y moderadores. Deja de verse y de usarse hasta que un admin decida. */
+    async disableCommunity(
+        slug: string,
+        actorId: number,
+        reason: string
+    ): Promise<void> {
+        const community = await this.communityBySlug(slug);
+        if (community.disabledAt) {
+            throw new ConflictError('That community is already disabled.');
+        }
+        await this.db.community.update({
+            where: { communityId: community.communityId },
+            data: {
+                disabledAt: new Date(),
+                disabledReason: reason,
+                disabledById: actorId
+            }
+        });
+    }
+
+    /** Solo admins. Vuelve a funcionar y se cierran sus reportes. */
+    async enableCommunity(slug: string): Promise<void> {
+        const community = await this.communityBySlug(slug);
+        await this.db.$transaction([
+            this.db.community.update({
+                where: { communityId: community.communityId },
+                data: {
+                    disabledAt: null,
+                    disabledReason: null,
+                    disabledById: null
+                }
+            }),
+            this.db.communityReport.deleteMany({
+                where: { communityId: community.communityId }
+            })
+        ]);
+    }
+
+    /** La comunidad se queda; se descartan sus reportes. */
+    async dismissCommunityReports(slug: string): Promise<number> {
+        const community = await this.communityBySlug(slug);
+        if (community.disabledAt) {
+            throw new ConflictError(
+                'That community is disabled: an admin has to decide.'
+            );
+        }
+        const result = await this.db.communityReport.deleteMany({
+            where: { communityId: community.communityId }
         });
         return result.count;
     }
