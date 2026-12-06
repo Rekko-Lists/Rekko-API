@@ -16,6 +16,8 @@ export const ANIME_DISCOVER_QUEUE = 'anime-discover';
 export const NEWS_QUEUE = 'news';
 // Rekkaps: se precalculan los ultimos dias de cada temporada.
 export const REKKAP_QUEUE = 'rekkap';
+// Avisos de episodio del bot de Discord.
+export const DISCORD_QUEUE = 'discord';
 
 export interface MailJobData {
     from: string;
@@ -101,6 +103,20 @@ export function getRekkapQueue(): Queue {
         }
     });
     return rekkapQueue;
+}
+
+let discordQueue: Queue | undefined;
+
+export function getDiscordQueue(): Queue {
+    discordQueue ??= new Queue(DISCORD_QUEUE, {
+        connection: getQueueConnection(),
+        defaultJobOptions: {
+            attempts: 1,
+            removeOnComplete: true,
+            removeOnFail: { age: 24 * 3600, count: 50 }
+        }
+    });
+    return discordQueue;
 }
 
 export function getNewsQueue(): Queue {

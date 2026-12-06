@@ -11,6 +11,8 @@ import {
     MailJobData,
     NEWS_QUEUE,
     REKKAP_QUEUE,
+    DISCORD_QUEUE,
+    getDiscordQueue,
     enqueueAnimeRefresh,
     getAnimeDiscoverQueue,
     getAnimeRefreshQueue,
@@ -54,6 +56,9 @@ const NEWS_CRON = '0 2 * * *';
 const NEWS_TZ = 'Europe/Madrid';
 
 const REKKAP_JOB = 'season-rekkaps';
+const DISCORD_JOB = 'episode-notices';
+// Cada 10 minutos: un aviso sale como mucho 10 minutos tarde.
+const DISCORD_EVERY_MS = 10 * 60 * 1000;
 // Cada dia a las 04:00; solo trabaja la ultima semana de la temporada.
 const REKKAP_CRON = '0 4 * * *';
 const REKKAP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -196,7 +201,19 @@ async function main(): Promise<void> {
         { connection, concurrency: 1, lockDuration: 5 * 60 * 1000 }
     );
 
+    const discordWorker = new Worker(
+        DISCORD_QUEUE,
+        async () => {
+            const sent = await services.discord.sendEpisodeNotices();
+            if (sent > 0) {
+                console.log(`[worker] discord: ${sent} episode notices`);
+            }
+        },
+        { connection, concurrency: 1 }
+    );
+
     for (const worker of [
+        discordWorker,
         mailWorker,
         animeWorker,
         discoverWorker,
@@ -264,6 +281,12 @@ async function main(): Promise<void> {
         { name: REKKAP_JOB }
     );
 
+    await getDiscordQueue().upsertJobScheduler(
+        DISCORD_JOB,
+        { every: DISCORD_EVERY_MS },
+        { name: DISCORD_JOB }
+    );
+
     console.log(
         `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE}, ${ANIME_DISCOVER_QUEUE}, ${NEWS_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
     );
@@ -283,7 +306,8 @@ async function main(): Promise<void> {
             animeWorker.close(),
             discoverWorker.close(),
             newsWorker.close(),
-            rekkapWorker.close()
+            rekkapWorker.close(),
+            discordWorker.close()
         ]);
         await prisma.$disconnect();
         process.exit(0);

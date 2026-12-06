@@ -5,6 +5,8 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import router from './infraestructure/router/routes';
 import mediaRouter from './infraestructure/router/media/media.routes';
+import { discordInteractions } from './controllers/discord/discord.controller';
+import { injectDependencies } from './middlewares/dependencyInjection.middleware';
 import {
     errorHandler,
     notFoundHandler
@@ -20,6 +22,16 @@ app.use(helmet({
 // Imagenes del bucket: antes del rate limit global, porque una sola
 // pagina puede pedir decenas y solo son redirecciones cacheables.
 app.use('/media', mediaRouter);
+
+// Botones del bot de Discord. Va antes del parser de JSON porque la firma
+// se comprueba sobre el cuerpo tal cual llega, y antes del rate limit
+// porque todas las llamadas vienen de Discord y ya van firmadas.
+app.post(
+    '/discord/interactions',
+    express.raw({ type: 'application/json', limit: '100kb' }),
+    injectDependencies,
+    discordInteractions
+);
 
 // Global rate limit — generous ceiling to catch abuse, not normal use
 const globalLimiter = rateLimit({

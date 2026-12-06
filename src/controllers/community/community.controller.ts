@@ -311,10 +311,7 @@ export const createCommunityPost = catchAsync(
             req.file,
             community.communityId
         );
-        services.community.announceOnDiscord(
-            community,
-            post.getPostId()
-        );
+        services.discord.announcePost(community, post.getPostId());
 
         ok(res, 'Post created successfully', { post });
     }

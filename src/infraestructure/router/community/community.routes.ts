@@ -23,6 +23,16 @@ import {
     uploadIcon
 } from '../../../controllers/community/community.controller';
 import {
+    connectCommunityDiscord,
+    createWatchParty,
+    disconnectCommunityDiscord,
+    followAnime,
+    getCommunityDiscord,
+    getDiscordChannels,
+    setDiscordChannel,
+    unfollowAnime
+} from '../../../controllers/discord/discord.controller';
+import {
     authMiddleware,
     optionalAuthMiddleware
 } from '../../../middlewares/auth.middleware';
@@ -93,5 +103,25 @@ router
 router
     .route('/:slug/posts/:postId')
     .delete(authMiddleware, deleteCommunityPost);
+
+// Discord: bot del servidor, canal, animes seguidos y watch parties.
+router
+    .route('/:slug/discord')
+    .get(authMiddleware, getCommunityDiscord)
+    .post(authMiddleware, connectCommunityDiscord)
+    .delete(authMiddleware, disconnectCommunityDiscord);
+router
+    .route('/:slug/discord/channels')
+    .get(authMiddleware, getDiscordChannels);
+router
+    .route('/:slug/discord/channel')
+    .put(authMiddleware, setDiscordChannel);
+router.route('/:slug/discord/animes').post(authMiddleware, followAnime);
+router
+    .route('/:slug/discord/animes/:malId')
+    .delete(authMiddleware, unfollowAnime);
+router
+    .route('/:slug/watch-parties')
+    .post(authMiddleware, createWatchParty);
 
 export default router;

@@ -183,6 +183,7 @@ model Anime {
   // spaces/diacritics/punctuation) so search tolerates spacing/alias variants.
   searchText          String                    @default("") @map("search_text")
   broadcast           Broadcast                 @relation(fields: [broadcastId], references: [broadcastId])
+  communities         CommunityAnime[]
   animeGenres         AnimeGenre[]
   animes              AnimePost[]
   postRecommendations AnimePostRecommendation[] @relation("AnimePostRecommendationSource")
@@ -525,11 +526,16 @@ model Community {
   ownerId           Int               @map("owner_id")
   // Webhook de Discord donde se anuncian los posts. Es un secreto.
   discordWebhookUrl String?           @map("discord_webhook_url")
+  // Servidor de Discord donde esta el bot de Rekko, y el canal que usa.
+  discordGuildId    String?           @map("discord_guild_id")
+  discordGuildName  String?           @map("discord_guild_name") @db.VarChar(100)
+  discordChannelId  String?           @map("discord_channel_id")
   createdAt         DateTime          @default(now()) @map("created_at")
   owner             User              @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
   members           CommunityMember[]
   tags              CommunityTag[]
   posts             Post[]
+  animes            CommunityAnime[]
 
   @@map("community")
 }
@@ -573,4 +579,28 @@ model CommunityMemberTag {
   @@id([communityId, userId, tagId])
   @@index([tagId])
   @@map("community_member_tag")
+}
+
+// Animes que sigue una comunidad: el bot avisa cuando se emite episodio.
+model CommunityAnime {
+  communityId  Int       @map("community_id")
+  animeId      Int       @map("anime_id")
+  addedAt      DateTime  @default(now()) @map("added_at")
+  // Emision del ultimo aviso enviado, para no repetirlo.
+  lastNoticeAt DateTime? @map("last_notice_at")
+  community    Community @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+  anime        Anime     @relation(fields: [animeId], references: [animeId], onDelete: Cascade)
+
+  @@id([communityId, animeId])
+  @@map("community_anime")
+}
+
+// Un "I watched it" por persona y mensaje de Discord.
+model DiscordWatchClick {
+  messageId String   @map("message_id")
+  userId    Int      @map("user_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@id([messageId, userId])
+  @@map("discord_watch_click")
 }

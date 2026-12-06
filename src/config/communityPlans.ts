@@ -6,6 +6,8 @@ export interface CommunityPlan {
     maxMembers: number;
     maxTags: number;
     maxTagsPerMember: number;
+    // Animes de los que el bot de Discord avisa cuando hay episodio.
+    maxFollowedAnime: number;
     // Peso maximo de cada imagen, antes de procesarla.
     iconMaxBytes: number;
     bannerMaxBytes: number;
@@ -16,6 +18,7 @@ export const COMMUNITY_PLANS: Record<string, CommunityPlan> = {
         maxMembers: 10,
         maxTags: 8,
         maxTagsPerMember: 3,
+        maxFollowedAnime: 5,
         iconMaxBytes: 512 * 1024,
         bannerMaxBytes: 1024 * 1024
     }

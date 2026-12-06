@@ -1,6 +1,7 @@
 import { prisma } from '../database/prisma.client';
 import { RekkapService } from '../../services/rekkap/rekkap.service';
 import { CommunityService } from '../../services/community/community.service';
+import { DiscordService } from '../../services/discord/discord.service';
 import { ModerationService } from '../../services/moderation/moderation.service';
 
 // ===== REPOSITORIES =====
@@ -236,7 +237,8 @@ export const container = {
         news: newsService,
         moderation: moderationService,
         rekkap: rekkapService,
-        community: communityService
+        community: communityService,
+        discord: new DiscordService(watchService)
     }
 } as const;
 
