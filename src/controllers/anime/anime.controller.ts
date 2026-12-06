@@ -155,12 +155,38 @@ export const getWeeklyAiringAnimes = catchAsync(
     async (req: Request, res: Response) => {
         const limit = parseWeeklyAiringLimit(req.query.limit);
         const { services } = req.container!;
-        const animes = await services.anime.getWeeklyAiringAnimes(
+        const entries = await services.anime.getWeeklyAiringAnimes(
             limit
         );
 
+        // `schedule` va en paralelo a `animes` (clave = malId): dia y
+        // hora en JST, y si el dia es exacto o deducido del estreno.
+        const schedule: Record<
+            number,
+            {
+                day: string;
+                time: string | null;
+                approximate: boolean;
+                mediaType: string;
+            }
+        > = {};
+        for (const entry of entries) {
+            schedule[entry.anime.getMalId()] = {
+                day: entry.day,
+                time: entry.time,
+                approximate: entry.approximate,
+                mediaType: entry.mediaType
+            };
+        }
+
+        // El calendario no pinta la sinopsis y son cientos de filas.
+        const animes = AnimeMapper.toDTOs(
+            entries.map((entry) => entry.anime)
+        ).map((dto) => ({ ...dto, synopsis: '' }));
+
         ok(res, 'Weekly airing animes found', {
-            animes: AnimeMapper.toDTOs(animes),
+            animes,
+            schedule,
             timezone: 'Asia/Tokyo'
         });
     }
@@ -259,8 +285,8 @@ function parseWidgetLimit(value: unknown): number {
 }
 
 function parseWeeklyAiringLimit(value: unknown): number {
-    const limit = Number(value ?? 110);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 110) {
+    const limit = Number(value ?? 600);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 600) {
         throw new ValidationError('Invalid limit', { received: value });
     }
     return limit;

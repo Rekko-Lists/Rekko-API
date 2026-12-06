@@ -232,6 +232,8 @@ export type ChallengeWithRelations = z.infer<
 >;
 
 export const challengeResponseDTOSchema = z.object({
+    // Lo necesita el panel de admin para editar un reto.
+    challengeId: z.number().optional(),
     type: z.string(),
     anime: animeInfoSchema,
     data: z.union([

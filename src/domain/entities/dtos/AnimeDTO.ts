@@ -26,6 +26,7 @@ export class AnimeDTO {
     duration: number | null;
     premieredSeason: string | null;
     premieredYear: number | null;
+    mediaType?: string | null;
     rating: string | null;
     demographic: string | null;
     broadcast?: {
@@ -55,6 +56,7 @@ export class AnimeDTO {
         duration: number | null;
         premieredSeason: string | null;
         premieredYear: number | null;
+        mediaType?: string | null;
         rating: string | null;
         demographic: string | null;
         broadcast?: {
@@ -83,6 +85,7 @@ export class AnimeDTO {
         this.duration = data.duration;
         this.premieredSeason = data.premieredSeason;
         this.premieredYear = data.premieredYear;
+        this.mediaType = data.mediaType ?? null;
         this.rating = data.rating;
         this.demographic = data.demographic;
         this.broadcast = data.broadcast;

@@ -22,7 +22,13 @@ export class PostService {
         private readonly postRepository: PostRepository,
         private readonly commentRepository: CommentRepository,
         private readonly cloudinaryHandler: CloudinaryHandler,
-        private readonly likeService: LikeService
+        private readonly likeService: LikeService,
+        // Trae de MyAnimeList y guarda un anime que aun no esta en el
+        // catalogo. El buscador devuelve tambien resultados de MAL sin
+        // guardar, asi que un post puede citar uno de esos.
+        private readonly ensureAnime?: (
+            malId: number
+        ) => Promise<unknown>
     ) {}
 
     async createPost(
@@ -50,12 +56,19 @@ export class PostService {
             photoUrl = result.url;
         }
 
+        if (this.ensureAnime) {
+            for (const malId of new Set(input.animeIds || [])) {
+                await this.ensureAnime(malId);
+            }
+        }
+
         const post = await this.postRepository.create(
             userId,
             input.title,
             input.description || null,
             photoUrl,
-            input.animeIds || []
+            input.animeIds || [],
+            input.type
         );
 
         return post;
@@ -103,7 +116,8 @@ export class PostService {
 
     async deletePost(
         postId: number,
-        userId: number
+        userId: number,
+        role?: string
     ): Promise<void> {
         const post = await this.postRepository.findById(postId);
 
@@ -112,7 +126,12 @@ export class PostService {
         }
 
         const postUserId = post.getUserId();
-        if (postUserId !== null && postUserId !== userId) {
+        const canModerate = role === 'ADMIN' || role === 'MODERATOR';
+        if (
+            !canModerate &&
+            postUserId !== null &&
+            postUserId !== userId
+        ) {
             throw new AuthorizationError(
                 'Cannot delete this post'
             );
@@ -256,6 +275,7 @@ export class PostService {
             title: post.getTitle(),
             description: post.getDescription(),
             photo: post.getPhoto(),
+            type: post.getType(),
             likes: post.getLikes(),
             createdAt: post.getCreatedAt(),
             commentCount: post.getCommentCount(),

@@ -11,7 +11,8 @@ export interface PostRepository {
         title: string,
         description: string | null,
         photo: string | null,
-        animeIds: number[]
+        animeIds: number[],
+        type?: 'POST' | 'RECOMMENDATION'
     ): Promise<Post>;
 
     findById(

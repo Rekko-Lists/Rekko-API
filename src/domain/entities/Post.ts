@@ -7,7 +7,8 @@ export class Post {
     private likes: number;
     private createdAt: Date;
     private commentCount: number;
-    private user?: { username: string; profileImage: string };
+    private type: 'POST' | 'RECOMMENDATION' = 'POST';
+    private user?: { username: string; profileImage: string; role?: string };
     private animes: Array<{
         malId: number;
         name: string;
@@ -24,7 +25,7 @@ export class Post {
         likes: number,
         createdAt: Date,
         commentCount: number,
-        user?: { username: string; profileImage: string },
+        user?: { username: string; profileImage: string; role?: string },
         animes: Array<{
             malId: number;
             name: string;
@@ -52,8 +53,9 @@ export class Post {
         photo: string | null;
         likes: number;
         createdAt?: Date;
+        type?: string | null;
         _count?: { comments?: number };
-        user?: { username: string; profileImage: string };
+        user?: { username: string; profileImage: string; role?: string };
         animes?: Array<{
             anime?: {
                 malId: number;
@@ -63,7 +65,7 @@ export class Post {
             };
         }>;
     }): Post {
-        return new Post(
+        const post = new Post(
             data.postId,
             data.userId,
             data.title,
@@ -86,6 +88,13 @@ export class Post {
                     } => Boolean(anime)
                 ) ?? []
         );
+        post.type =
+            data.type === 'RECOMMENDATION' ? 'RECOMMENDATION' : 'POST';
+        return post;
+    }
+
+    getType(): 'POST' | 'RECOMMENDATION' {
+        return this.type;
     }
 
     getPostId(): number {
@@ -121,7 +130,7 @@ export class Post {
     }
 
     getUser():
-        | { username: string; profileImage: string }
+        | { username: string; profileImage: string; role?: string }
         | undefined {
         return this.user;
     }

@@ -9,9 +9,11 @@ import {
     AnimeRefreshJobData,
     MAIL_QUEUE,
     MailJobData,
+    NEWS_QUEUE,
     enqueueAnimeRefresh,
     getAnimeDiscoverQueue,
     getAnimeRefreshQueue,
+    getNewsQueue,
     getQueueConnection,
     isQueueEnabled
 } from './infraestructure/queue/queues';
@@ -27,6 +29,7 @@ import { refreshStaleAnime } from './services/anime/refreshStaleAnimes.service';
  *   - anime-discover: descubre animes nuevos (upcoming, en emision,
  *                     proximas temporadas). Cola propia para que una
  *                     importacion larga no bloquee los refrescos.
+ *   - news:           noticias de MyAnimeList, una vez al dia.
  */
 
 const SWEEP_JOB = 'sweep-stale';
@@ -36,6 +39,11 @@ const SWEEP_BATCH = 200;
 
 const DISCOVER_JOB = 'discover-new';
 const DISCOVER_EVERY_MS = 6 * 60 * 60 * 1000;
+
+const NEWS_JOB = 'refresh-news';
+// Todos los dias a las 02:00, hora de Madrid.
+const NEWS_CRON = '0 2 * * *';
+const NEWS_TZ = 'Europe/Madrid';
 
 async function sweepStaleAnimes(): Promise<number> {
     const stale = await prisma.anime.findMany({
@@ -122,10 +130,22 @@ async function main(): Promise<void> {
         }
     );
 
+    const newsWorker = new Worker(
+        NEWS_QUEUE,
+        async () => {
+            const result = await services.news.refreshFromMal();
+            console.log(
+                `[worker] news: ${result.saved} new of ${result.seen} seen`
+            );
+        },
+        { connection, concurrency: 1 }
+    );
+
     for (const worker of [
         mailWorker,
         animeWorker,
-        discoverWorker
+        discoverWorker,
+        newsWorker
     ]) {
         worker.on('failed', (job, err) => {
             console.error(
@@ -165,8 +185,25 @@ async function main(): Promise<void> {
         { jobId: 'discover-on-boot' }
     );
 
+    await getNewsQueue().upsertJobScheduler(
+        NEWS_JOB,
+        { pattern: NEWS_CRON, tz: NEWS_TZ },
+        { name: NEWS_JOB }
+    );
+
+    // Una pasada al arrancar: una base de datos nueva tiene noticias
+    // sin esperar a las 02:00. Si la pasada del arranque anterior fallo,
+    // sigue guardada con el mismo jobId y bloquearia esta: se quita antes
+    // (no hace nada si esta en curso).
+    await getNewsQueue().remove('news-on-boot');
+    await getNewsQueue().add(
+        NEWS_JOB,
+        {},
+        { jobId: 'news-on-boot' }
+    );
+
     console.log(
-        `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE}, ${ANIME_DISCOVER_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
+        `[worker] ready: ${MAIL_QUEUE}, ${ANIME_REFRESH_QUEUE}, ${ANIME_DISCOVER_QUEUE}, ${NEWS_QUEUE} (sweep every ${SWEEP_EVERY_MS / 60000} min)`
     );
 
     // Los hosts que exigen healthcheck HTTP (Railway) inyectan PORT.
@@ -182,7 +219,8 @@ async function main(): Promise<void> {
         await Promise.all([
             mailWorker.close(),
             animeWorker.close(),
-            discoverWorker.close()
+            discoverWorker.close(),
+            newsWorker.close()
         ]);
         await prisma.$disconnect();
         process.exit(0);

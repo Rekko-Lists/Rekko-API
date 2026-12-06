@@ -5,7 +5,7 @@ export class Comment {
     private parentCommentId: number | null;
     private message: string;
     private likes: number;
-    private user?: { username: string; profileImage: string };
+    private user?: { username: string; profileImage: string; role?: string };
     private hasReplies?: boolean;
     private replyCount?: number;
 
@@ -16,7 +16,7 @@ export class Comment {
         parentCommentId: number | null,
         message: string,
         likes: number,
-        user?: { username: string; profileImage: string },
+        user?: { username: string; profileImage: string; role?: string },
         hasReplies?: boolean,
         replyCount?: number
     ) {
@@ -38,7 +38,7 @@ export class Comment {
         parentCommentId: number | null;
         message: string;
         likes: number;
-        user?: { username: string; profileImage: string };
+        user?: { username: string; profileImage: string; role?: string };
         hasReplies?: boolean;
         replyCount?: number;
     }): Comment {
@@ -80,7 +80,7 @@ export class Comment {
     }
 
     getUser():
-        | { username: string; profileImage: string }
+        | { username: string; profileImage: string; role?: string }
         | undefined {
         return this.user;
     }

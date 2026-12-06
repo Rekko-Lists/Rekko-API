@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+export const POST_TYPES = ['POST', 'RECOMMENDATION'] as const;
+export type PostType = (typeof POST_TYPES)[number];
+
 export const createPostSchema = z.object({
     title: z
         .string()
@@ -13,8 +16,16 @@ export const createPostSchema = z.object({
         .array(z.number().int().positive('Invalid anime ID'))
         .max(10, 'A post can be related to at most 10 animes')
         .optional()
-        .default([])
-});
+        .default([]),
+    type: z.enum(POST_TYPES).optional().default('POST')
+}).refine(
+    (post) =>
+        post.type !== 'RECOMMENDATION' || post.animeIds.length > 0,
+    {
+        message: 'A recommendation needs at least one anime',
+        path: ['animeIds']
+    }
+);
 
 export const postWhereUniqueSchema = z.object({
     postId: z.number().int().positive('Invalid post ID')
@@ -48,11 +59,12 @@ export type EnrichedPost = {
     title: string;
     description: string | null;
     photo: string | null;
+    type: PostType;
     likes: number;
     createdAt: Date;
     commentCount: number;
     userId: number | null;
-    user: { username: string; profileImage: string } | undefined;
+    user: { username: string; profileImage: string; role?: string } | undefined;
     animes: Array<{
         malId: number;
         name: string;

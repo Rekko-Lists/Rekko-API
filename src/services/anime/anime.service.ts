@@ -1,4 +1,7 @@
-import { AnimeRepository } from '../../domain/repositories/anime/Anime.repository';
+import {
+    AnimeRepository,
+    WeeklyAiringEntry
+} from '../../domain/repositories/anime/Anime.repository';
 import { AnimeRelationRepository } from '../../domain/repositories/anime/AnimeRelation.repository';
 import { MalAnimeData } from '../../domain/schemas/anime/mal.schemas';
 import { MalService } from './mal.service';
@@ -433,7 +436,9 @@ export class AnimeService {
         );
     }
 
-    async getWeeklyAiringAnimes(limit: number): Promise<Anime[]> {
+    async getWeeklyAiringAnimes(
+        limit: number
+    ): Promise<WeeklyAiringEntry[]> {
         return this.animeRepository.findWeeklyAiring(limit);
     }
 

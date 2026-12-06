@@ -10,7 +10,8 @@ export const filterOperatorSchema = z.object({
     gte: z.any().optional().describe('Greater than or equal'),
     eq: z.any().optional().describe('Equal'),
     ne: z.any().optional().describe('Not equal'),
-    in: z.string().optional().describe('In (comma-separated list)')
+    in: z.string().optional().describe('In (comma-separated list)'),
+    all: z.any().optional().describe('Relation has all (comma-separated list, e.g. genres)')
 });
 
 export const findOptionsSchema = z.object({

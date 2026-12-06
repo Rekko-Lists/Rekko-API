@@ -5,6 +5,19 @@ import {
     FindRepository
 } from '../../schemas/find.schemas';
 
+/**
+ * Anime en emision colocado en un dia de la semana (JST).
+ * `approximate` = el dia se dedujo de la fecha de estreno porque MAL no
+ * da franja de emision (ONA, etc.); en ese caso `time` es null.
+ */
+export interface WeeklyAiringEntry {
+    anime: Anime;
+    day: string;
+    time: string | null;
+    approximate: boolean;
+    mediaType: string;
+}
+
 export interface AnimeRepository {
     create(entity: Anime, tx?: any): Promise<Anime | null>;
 
@@ -51,7 +64,7 @@ export interface AnimeRepository {
     updateMalMembers(
         entries: { malId: number; malMembers: number }[]
     ): Promise<void>;
-    findWeeklyAiring(limit: number): Promise<Anime[]>;
+    findWeeklyAiring(limit: number): Promise<WeeklyAiringEntry[]>;
 
     findTopByStatus(status: string, limit: number): Promise<Anime[]>;
 

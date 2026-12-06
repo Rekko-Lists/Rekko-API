@@ -128,6 +128,12 @@ export class SearchService {
             merged = dbAnimes;
         }
 
+        // Los resultados que vienen directos de MAL no pasan por el
+        // filtro del repositorio: fuera el contenido para adultos.
+        merged = merged.filter(
+            (anime) => anime.getRating() !== 'rx'
+        );
+
         const ranked =
             merged.length > 0 && query
                 ? this.ranker.rankByQuery(

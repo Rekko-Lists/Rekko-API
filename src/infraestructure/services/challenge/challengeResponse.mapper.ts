@@ -8,6 +8,7 @@ export class ChallengeResponseMapper {
         challenge: ChallengeWithRelations
     ): ChallengeResponseDTO {
         return {
+            challengeId: (challenge as any).challengeId,
             type: challenge.type?.name || 'unknown',
             anime: {
                 malId: challenge.anime?.malId || 0,

@@ -17,10 +17,14 @@ const POST_INCLUDE = {
     user: {
         select: {
             username: true,
-            profileImage: true
+            profileImage: true,
+                                role: true
         }
     },
     animes: {
+        // Orden de insercion: el primer anime de una recomendacion es el
+        // recomendado, los demas son menciones.
+        orderBy: { animePostId: 'asc' as const },
         include: {
             anime: {
                 select: {
@@ -44,9 +48,15 @@ export class PostPrismaRepository implements PostRepository {
         findOptions: FindOptions
     ): Record<string, any> {
         const createdAt = findOptions.filters?.createdAt;
-        if (!createdAt) return {};
+        const typeFilter = (findOptions.filters as any)?.type?.eq;
+        const type =
+            typeFilter === 'POST' || typeFilter === 'RECOMMENDATION'
+                ? { type: typeFilter }
+                : {};
+        if (!createdAt) return type;
 
         return {
+            ...type,
             createdAt: {
                 ...(createdAt.gte !== undefined && {
                     gte: new Date(String(createdAt.gte))
@@ -189,34 +199,39 @@ export class PostPrismaRepository implements PostRepository {
         title: string,
         description: string | null,
         photo: string | null,
-        animeIds: number[]
+        animeIds: number[],
+        type: 'POST' | 'RECOMMENDATION' = 'POST'
     ): Promise<Post> {
         try {
             const uniqueMalIds = [...new Set(animeIds)];
 
             const post = await this.db.$transaction(
                 async (tx: any) => {
-                    const createdPost = await tx.post.create({
+                    const bare = await tx.post.create({
                         data: {
                             userId,
                             title,
                             description,
                             photo,
-                            likes: 0,
-                            ...(uniqueMalIds.length > 0 && {
-                                animes: {
-                                    create: uniqueMalIds.map(
-                                        (malId) => ({
-                                            anime: {
-                                                connect: {
-                                                    malId
-                                                }
-                                            }
-                                        })
-                                    )
-                                }
-                            })
-                        },
+                            type,
+                            likes: 0
+                        }
+                    });
+
+                    // Uno a uno y en el orden recibido: un create anidado
+                    // no garantiza el orden, y el primero es el anime
+                    // principal de una recomendacion.
+                    for (const malId of uniqueMalIds) {
+                        await tx.animePost.create({
+                            data: {
+                                post: { connect: { postId: bare.postId } },
+                                anime: { connect: { malId } }
+                            }
+                        });
+                    }
+
+                    const createdPost = await tx.post.findUniqueOrThrow({
+                        where: { postId: bare.postId },
                         include: POST_INCLUDE
                     });
 

@@ -1,5 +1,8 @@
 import { Anime } from '../../../../domain/entities/Anime';
-import { AnimeRepository } from '../../../../domain/repositories/anime/Anime.repository';
+import {
+    AnimeRepository,
+    WeeklyAiringEntry
+} from '../../../../domain/repositories/anime/Anime.repository';
 import { FindOptions } from '../../../../domain/schemas/find.schemas';
 import { FindRepository } from '../../../../domain/schemas/find.schemas';
 import { prisma } from '../../../database/prisma.client';
@@ -10,6 +13,17 @@ import {
 } from '../../../../utils/prisma/prismaHelper';
 import { Broadcast } from '../../../../domain/entities/Broadcast';
 import { normalizeTitle } from '../../../../utils/search/normalize';
+
+// Rekko no muestra contenido para adultos: fuera lo que MAL clasifica
+// como Rx o etiqueta con el genero Hentai. `rating` puede ser null, y
+// un NOT directo descartaria tambien esas filas.
+const NOT_ADULT = {
+    OR: [{ rating: null }, { rating: { not: 'rx' } }],
+    animeGenres: { none: { genre: { name: 'Hentai' } } }
+};
+const withoutAdult = (where: any = {}): any => ({
+    AND: [where, NOT_ADULT]
+});
 
 const GENRE_INCLUDE = {
     animeGenres: { include: { genre: true } }
@@ -242,7 +256,7 @@ export class AnimePrismaRepository implements AnimeRepository {
                 : {};
 
             const animes = await this.db.anime.findMany({
-                where,
+                where: withoutAdult(where),
                 include: {
                     broadcast: true,
                     ...GENRE_INCLUDE
@@ -267,8 +281,11 @@ export class AnimePrismaRepository implements AnimeRepository {
 
             // Extraer el filtro de géneros antes de buildFilterWhere
             // porque necesita una query de relación, no un operador escalar
-            const { genres: genreFilter, ...otherFilters } =
-                (filters || {}) as Record<string, any>;
+            const {
+                genres: genreFilter,
+                search: searchFilter,
+                ...otherFilters
+            } = (filters || {}) as Record<string, any>;
 
             const where: any =
                 Object.keys(otherFilters).length > 0
@@ -283,6 +300,51 @@ export class AnimePrismaRepository implements AnimeRepository {
                 where.animeGenres = {
                     some: { genre: { name: { in: genreNames } } }
                 };
+            }
+
+            // genres[all]=A,B → the anime must have every listed genre
+            if (genreFilter?.all) {
+                const allGenres = String(genreFilter.all)
+                    .split(',')
+                    .map((g: string) => g.trim())
+                    .filter(Boolean);
+                where.AND = [
+                    ...(where.AND ?? []),
+                    ...allGenres.map((name: string) => ({
+                        animeGenres: { some: { genre: { name } } }
+                    }))
+                ];
+            }
+
+            // search[eq]=text → title search (same matching as search())
+            if (
+                searchFilter?.eq !== undefined &&
+                String(searchFilter.eq).trim()
+            ) {
+                const text = String(searchFilter.eq).trim();
+                const normalizedText = normalizeTitle(text);
+                where.AND = [
+                    ...(where.AND ?? []),
+                    {
+                        OR: [
+                            ...(normalizedText
+                                ? [
+                                      {
+                                          searchText: {
+                                              contains: normalizedText
+                                          }
+                                      }
+                                  ]
+                                : []),
+                            {
+                                name: {
+                                    contains: text,
+                                    mode: 'insensitive'
+                                }
+                            }
+                        ]
+                    }
+                ];
             }
 
             const page = buildPrismaPageQueryArray(
@@ -301,13 +363,13 @@ export class AnimePrismaRepository implements AnimeRepository {
 
             const [animes, total] = await Promise.all([
                 this.db.anime.findMany({
-                    where,
+                    where: withoutAdult(where),
                     skip,
                     take,
                     orderBy,
                     include: GENRE_INCLUDE
                 }),
-                this.db.anime.count({ where })
+                this.db.anime.count({ where: withoutAdult(where) })
             ]);
 
             const formattedAnimes = animes.map((anime: any) =>
@@ -387,7 +449,7 @@ export class AnimePrismaRepository implements AnimeRepository {
             };
 
             const animes = await this.db.anime.findMany({
-                where,
+                where: withoutAdult(where),
                 orderBy: { malRank: 'asc' },
                 include: {
                     broadcast: true,
@@ -418,12 +480,12 @@ export class AnimePrismaRepository implements AnimeRepository {
             const months = monthRanges[season.toLowerCase()];
 
             const animes = await this.db.anime.findMany({
-                where: {
+                where: withoutAdult({
                     startDate: {
                         gte: new Date(Date.UTC(year, months[0] - 1, 1)),
                         lt: new Date(Date.UTC(year, months[2], 1))
                     }
-                },
+                }),
                 orderBy: [{ malMean: 'desc' }, { malRank: 'asc' }],
                 take: limit,
                 include: {
@@ -455,7 +517,7 @@ export class AnimePrismaRepository implements AnimeRepository {
             const records = await this.db.animeWeeklyActivity.findMany({
                 where: {
                     weekStart,
-                    ...(status && { anime: { status } })
+                    anime: withoutAdult(status ? { status } : {})
                 },
                 orderBy: [{ score: 'desc' }, { animeId: 'asc' }],
                 take: limit,
@@ -485,7 +547,7 @@ export class AnimePrismaRepository implements AnimeRepository {
     ): Promise<Anime[]> {
         try {
             const animes = await this.db.anime.findMany({
-                where: {
+                where: withoutAdult({
                     status: 'currently_airing',
                     broadcast: {
                         dayOfWeek: {
@@ -493,7 +555,7 @@ export class AnimePrismaRepository implements AnimeRepository {
                             mode: 'insensitive'
                         }
                     }
-                },
+                }),
                 orderBy: [{ broadcast: { startTime: 'asc' } }, { malRank: 'asc' }],
                 take: limit,
                 include: {
@@ -534,35 +596,26 @@ export class AnimePrismaRepository implements AnimeRepository {
         }
     }
 
-    async findWeeklyAiring(limit: number): Promise<Anime[]> {
+    async findWeeklyAiring(limit: number): Promise<WeeklyAiringEntry[]> {
         try {
             const days = [
+                'sunday',
                 'monday',
                 'tuesday',
                 'wednesday',
                 'thursday',
                 'friday',
-                'saturday',
-                'sunday'
+                'saturday'
             ];
-            // Los mas populares de cada dia. Antes se cortaba la lista
-            // entera ordenada por dia (alfabetico) y hora, asi que los
-            // ultimos dias no salian y ganaban los de hora mas temprana.
-            const perDay = Math.max(
-                1,
-                Math.min(8, Math.floor(limit / days.length))
-            );
 
+            // Todos los que estan en emision, los mas populares primero.
+            // Sin tope por dia: el calendario necesita la lista completa.
             const animes = await this.db.anime.findMany({
-                where: {
+                // Trailers, anuncios y videoclips no son episodios.
+                where: withoutAdult({
                     status: 'currently_airing',
-                    broadcast: {
-                        is: {
-                            dayOfWeek: { in: days },
-                            startTime: { not: '' }
-                        }
-                    }
-                },
+                    mediaType: { notIn: ['pv', 'cm', 'music'] }
+                }),
                 orderBy: [{ malMembers: 'desc' }, { malRank: 'asc' }],
                 include: {
                     broadcast: true,
@@ -570,18 +623,49 @@ export class AnimePrismaRepository implements AnimeRepository {
                 }
             });
 
-            const taken = new Map<string, number>();
-            const selected = animes.filter((anime: any) => {
-                const day = anime.broadcast.dayOfWeek;
-                const count = taken.get(day) ?? 0;
-                if (count >= perDay) return false;
-                taken.set(day, count + 1);
-                return true;
-            });
+            const entries: WeeklyAiringEntry[] = [];
+            for (const anime of animes as any[]) {
+                if (entries.length >= limit) break;
 
-            return selected.map((anime: any) =>
-                Anime.fromPersistence(this.withGenres(anime))
-            );
+                const rawDay = String(
+                    anime.broadcast?.dayOfWeek ?? ''
+                ).toLowerCase();
+                const rawTime = String(
+                    anime.broadcast?.startTime ?? ''
+                ).trim();
+
+                let day: string;
+                let time: string | null;
+                let approximate: boolean;
+
+                if (days.includes(rawDay)) {
+                    day = rawDay;
+                    time = /^\d{1,2}:\d{2}/.test(rawTime)
+                        ? rawTime.slice(0, 5)
+                        : null;
+                    approximate = false;
+                } else if (anime.startDate) {
+                    // MAL no da franja a las ONA y similares (dia
+                    // "Unknown"). Los estrenos semanales suelen mantener
+                    // el dia del estreno, asi que se deduce de startDate
+                    // (se guarda como fecha a medianoche UTC) y sin hora.
+                    day = days[new Date(anime.startDate).getUTCDay()];
+                    time = null;
+                    approximate = true;
+                } else {
+                    continue;
+                }
+
+                entries.push({
+                    anime: Anime.fromPersistence(this.withGenres(anime)),
+                    day,
+                    time,
+                    approximate,
+                    mediaType: anime.mediaType ?? 'tv'
+                });
+            }
+
+            return entries;
         } catch (error) {
             handlePrismaError(error);
         }
@@ -593,7 +677,7 @@ export class AnimePrismaRepository implements AnimeRepository {
     ): Promise<Anime[]> {
         try {
             const animes = await this.db.anime.findMany({
-                where: { status },
+                where: withoutAdult({ status }),
                 orderBy: [
                     { malMean: 'desc' },
                     { malRank: 'asc' },
@@ -617,6 +701,7 @@ export class AnimePrismaRepository implements AnimeRepository {
     async findAllGenres(): Promise<string[]> {
         try {
             const genres = await this.db.genre.findMany({
+                where: { name: { not: 'Hentai' } },
                 orderBy: { name: 'asc' }
             });
             return genres.map((g: { name: string }) => g.name);
