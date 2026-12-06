@@ -3,6 +3,7 @@ import {
     acknowledgeWarning,
     createSanction,
     getMyWarnings,
+    searchUsers,
     getRecentSanctions,
     getUserSanctions,
     liftSanction,
@@ -26,6 +27,11 @@ router.use(authMiddleware);
 // Avisos pendientes del propio usuario: cualquiera con sesion.
 router.route('/my-warnings').get(getMyWarnings);
 router.route('/my-warnings/:sanctionId/ack').post(acknowledgeWarning);
+
+// Buscador de usuarios del panel.
+router
+    .route('/users/search')
+    .get(roleMiddleware(['ADMIN', 'MODERATOR']), searchUsers);
 
 // Sanciones: el equipo avisa y suspende; el servicio reserva el baneo
 // permanente (y levantarlo) a los admins.
