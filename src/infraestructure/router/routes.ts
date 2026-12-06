@@ -8,6 +8,8 @@ import animeRouter from './anime/anime.routes';
 import challengeRouter from './challenge/challenge.routes';
 import malRouter from './anime/mal.routes';
 import searchRouter from './search/search.routes';
+import newsRouter from './news/news.routes';
+import adminRouter from './moderation/admin.routes';
 import {
     authAuthMiddleware,
     userAuthMiddleware
@@ -24,8 +26,10 @@ router.use('/user', userAuthMiddleware, userRouter);
 router.use('/mal', malRouter);
 router.use('/anime', animeRouter);
 router.use('/search', searchRouter);
+router.use('/news', newsRouter);
 router.use('/post', postRouter);
 router.use('/comment', commentRouter);
 router.use('/challenges', challengeRouter);
+router.use('/admin', adminRouter);
 
 export default router;

@@ -9,24 +9,29 @@ import {
 } from '../../../controllers/challenge/challenge.controller';
 import { authMiddleware } from '../../../middlewares/auth.middleware';
 import { roleMiddleware } from '../../../middlewares/role.middleware';
+import { UserRole } from '../../../domain/schemas/user/user.schemas';
 import { parseQueryOptions } from '../../../middlewares/queryOptions.middleware';
 import { uploadChallengesMiddleware } from '../../../middlewares/upload.middleware';
 
 const router = Router();
 
+// Los colaboradores crean y corrigen retos; borrar un dia entero sigue
+// siendo cosa de ADMIN.
+const CHALLENGE_EDITORS: UserRole[] = ['ADMIN', 'COLLABORATOR'];
+
 // Los GET de listado/por-fecha exponen las respuestas del Animedle:
-// solo ADMIN. El juego publico consume unicamente /daily.
+// solo ADMIN y COLLABORATOR. El juego publico consume unicamente /daily.
 router
     .route('/')
     .get(
         authMiddleware,
-        roleMiddleware(['ADMIN']),
+        roleMiddleware(CHALLENGE_EDITORS),
         parseQueryOptions,
         getChallenges
     )
     .post(
         authMiddleware,
-        roleMiddleware(['ADMIN']),
+        roleMiddleware(CHALLENGE_EDITORS),
         uploadChallengesMiddleware.any(),
         createChallenges
     );
@@ -37,7 +42,7 @@ router
     .route('/:date')
     .get(
         authMiddleware,
-        roleMiddleware(['ADMIN']),
+        roleMiddleware(CHALLENGE_EDITORS),
         getChallengesByDate
     )
     .delete(
@@ -50,7 +55,7 @@ router
     .route('/:challengeId')
     .patch(
         authMiddleware,
-        roleMiddleware(['ADMIN']),
+        roleMiddleware(CHALLENGE_EDITORS),
         uploadChallengesMiddleware.any(),
         updateChallenge
     );

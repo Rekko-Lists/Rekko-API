@@ -37,7 +37,11 @@ export const deleteComment = catchAsync(
         const { services } = req.container!;
         const userId = req.user!.userId;
 
-        await services.comment.deleteComment(commentId, userId);
+        await services.comment.deleteComment(
+            commentId,
+            userId,
+            req.user!.role
+        );
 
         ok(res, 'Comment deleted successfully');
     }

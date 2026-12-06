@@ -26,6 +26,8 @@ export class Anime {
     private rating: string | null;
     private titleEnglish: string | null;
     private titleSynonyms: string[];
+    // tv | movie | ova | ona | special | ... (set in fromPersistence)
+    private mediaType: string | null = null;
     private broadcast?: { dayOfWeek: string; startTime: string };
 
     private constructor(
@@ -110,9 +112,10 @@ export class Anime {
         rating?: string | null;
         titleEnglish?: string | null;
         titleSynonyms?: string[] | null;
+        mediaType?: string | null;
         broadcast?: { dayOfWeek: string; startTime: string };
     }): Anime {
-        return new Anime(
+        const anime = new Anime(
             data.animeId,
             data.malId,
             data.broadcastId,
@@ -140,6 +143,8 @@ export class Anime {
             data.titleSynonyms ?? [],
             data.broadcast
         );
+        anime.mediaType = data.mediaType ?? null;
+        return anime;
     }
 
     getAnimeId(): number {
@@ -228,6 +233,10 @@ export class Anime {
 
     getPremieredYear(): number | null {
         return this.premieredYear;
+    }
+
+    getMediaType(): string | null {
+        return this.mediaType;
     }
 
     getRating(): string | null {

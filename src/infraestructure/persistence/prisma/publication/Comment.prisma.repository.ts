@@ -84,7 +84,8 @@ export class CommentPrismaRepository implements CommentRepository {
                         user: {
                             select: {
                                 username: true,
-                                profileImage: true
+                                profileImage: true,
+                                role: true
                             }
                         },
                         _count: {
@@ -131,7 +132,8 @@ export class CommentPrismaRepository implements CommentRepository {
                         user: {
                             select: {
                                 username: true,
-                                profileImage: true
+                                profileImage: true,
+                                role: true
                             }
                         },
                         _count: {
@@ -173,7 +175,8 @@ export class CommentPrismaRepository implements CommentRepository {
                 user: {
                     select: {
                         username: true,
-                        profileImage: true
+                        profileImage: true,
+                                role: true
                     }
                 },
                 _count: {

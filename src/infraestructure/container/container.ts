@@ -1,4 +1,5 @@
 import { prisma } from '../database/prisma.client';
+import { ModerationService } from '../../services/moderation/moderation.service';
 
 // ===== REPOSITORIES =====
 import { AnimePrismaRepository } from '../persistence/prisma/anime/Anime.prisma.repository';
@@ -15,6 +16,7 @@ import { UserRateAnimePrismaRepository } from '../persistence/prisma/anime/UserR
 import { UserWatchAnimePrismaRepository } from '../persistence/prisma/anime/UserWatchAnime.prisma.repository';
 import { ChallengePrismaRepository } from '../persistence/prisma/challenge/Challenge.prisma.repository';
 import { DayPrismaRepository } from '../persistence/prisma/challenge/Day.prisma.repository';
+import { NewsPrismaRepository } from '../persistence/prisma/news/News.prisma.repository';
 
 // ===== EXTERNAL SERVICES (Mailer, Storage) =====
 import { EmailHandler } from '../services/mailer/nodemailer.service';
@@ -46,6 +48,7 @@ import { LikeService } from '../../services/publication/like.service';
 import { CommentService } from '../../services/publication/comment.service';
 import { RecommendationsService } from '../../services/anime/recommendations.service';
 import { ChallengeService } from '../../services/challenge/challenge.service';
+import { NewsService } from '../../services/news/news.service';
 
 // ===== REPOSITORIES INITIALIZATION =====
 const animeRepository = new AnimePrismaRepository(prisma);
@@ -73,6 +76,7 @@ const dayRepository = new DayPrismaRepository(prisma);
 const challengeRepository = new ChallengePrismaRepository(
     prisma
 );
+const newsRepository = new NewsPrismaRepository(prisma);
 
 // ===== EXTERNAL SERVICES INITIALIZATION =====
 const emailHandler = new EmailHandler();
@@ -158,7 +162,8 @@ const postService = new PostService(
     postRepository,
     commentRepository,
     cloudinaryHandler,
-    likeService
+    likeService,
+    (malId) => animeService.getAnimeByMalId(malId)
 );
 
 const commentService = new CommentService(
@@ -177,7 +182,11 @@ const challengeService = new ChallengeService(
     animeService
 );
 
+const newsService = new NewsService(newsRepository);
+
 // ===== CONTAINER EXPORT =====
+const moderationService = new ModerationService();
+
 export const container = {
     repositories: {
         anime: animeRepository,
@@ -191,7 +200,8 @@ export const container = {
         userRateAnime: userRateAnimeRepository,
         userWatchAnime: userWatchAnimeRepository,
         day: dayRepository,
-        challenge: challengeRepository
+        challenge: challengeRepository,
+        news: newsRepository
     },
     externalServices: {
         emailHandler,
@@ -218,7 +228,9 @@ export const container = {
         watch: watchService,
         import: importService,
         recommendations: recommendationsService,
-        challenge: challengeService
+        challenge: challengeService,
+        news: newsService,
+        moderation: moderationService
     }
 } as const;
 

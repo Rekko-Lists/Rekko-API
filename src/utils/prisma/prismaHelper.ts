@@ -100,6 +100,12 @@ export function buildFilterWhere(
             fieldWhere.equals = operators.eq;
         if (operators.ne !== undefined)
             fieldWhere.not = operators.ne;
+        if (operators.in !== undefined)
+            fieldWhere.in = String(operators.in)
+                .split(',')
+                .map((v) => v.trim())
+                .filter(Boolean)
+                .map((v) => (isNaN(Number(v)) ? v : Number(v)));
 
         if (Object.keys(fieldWhere).length > 0) {
             where[field] = fieldWhere;

@@ -94,6 +94,7 @@ model User {
   userRateAnime           UserRateAnime[]
   userSocialAccount       UserSocialAccount[]
   userWatchAnime          UserWatchAnime[]
+  postReports             PostReport[]
 
   @@index([reputation])
   @@map("user")
@@ -115,11 +116,15 @@ model Post {
   photo        String?
   likes        Int
   createdAt    DateTime       @default(now()) @map("created_at")
+  // POST (publicacion suelta) o RECOMMENDATION (recomienda sus animes).
+  type         String         @default("POST")
   animes       AnimePost[]
   comments     Comment[]
   user         User?          @relation(fields: [userId], references: [userId])
   userLikePost UserLikePost[]
+  reports      PostReport[]
 
+  @@index([type, createdAt])
   @@map("post")
 }
 
@@ -419,6 +424,8 @@ enum UserRole {
   USER
   MODERATOR
   ADMIN
+  // Puede crear los retos diarios de Animedle; sus reportes van primero.
+  COLLABORATOR
 }
 
 enum AnimeState {
@@ -434,4 +441,40 @@ enum TypeName {
   CHARACTER
   OPENING
   EMOJI
+}
+
+model News {
+  id            Int      @id @default(autoincrement())
+  malNewsId     Int      @unique @map("mal_news_id")
+  title         String
+  excerpt       String   @db.Text
+  url           String   @unique
+  imageUrl      String?  @map("image_url")
+  author        String?
+  publishedAt   DateTime @map("published_at")
+  commentsCount Int      @default(0) @map("comments_count")
+  tags          String[] @default([])
+  relatedMalIds Int[]    @default([]) @map("related_mal_ids")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@index([publishedAt(sort: Desc)])
+  @@map("news")
+}
+
+// Un reporte por usuario y post. Se borran al resolver (descartar o eliminar
+// el post), asi que la tabla solo guarda lo pendiente.
+model PostReport {
+  reportId   Int      @id @default(autoincrement()) @map("report_id")
+  postId     Int      @map("post_id")
+  reporterId Int      @map("reporter_id")
+  reason     String   @db.VarChar(24)
+  note       String?  @db.VarChar(280)
+  createdAt  DateTime @default(now()) @map("created_at")
+  post       Post     @relation(fields: [postId], references: [postId], onDelete: Cascade)
+  reporter   User     @relation(fields: [reporterId], references: [userId], onDelete: Cascade)
+
+  @@unique([postId, reporterId])
+  @@index([reporterId, createdAt])
+  @@map("post_report")
 }

@@ -58,6 +58,7 @@ export class AnimeMapper {
             duration: anime.getDuration(),
             premieredSeason: anime.getPremieredSeason(),
             premieredYear: anime.getPremieredYear(),
+            mediaType: anime.getMediaType(),
             rating: anime.getRating(),
             demographic: this.deriveDemographic(genres),
             broadcast: anime.getBroadcast(),

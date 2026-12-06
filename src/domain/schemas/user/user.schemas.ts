@@ -212,7 +212,12 @@ export const userSelectableField = z.enum([
     'streakUpdatedAt'
 ]);
 
-export const userRole = z.enum(['USER', 'MODERATOR', 'ADMIN']);
+export const userRole = z.enum([
+    'USER',
+    'MODERATOR',
+    'ADMIN',
+    'COLLABORATOR'
+]);
 export type UserRole = z.infer<typeof userRole>;
 
 // 'email' excluido a proposito: las rutas que usan este select son publicas.

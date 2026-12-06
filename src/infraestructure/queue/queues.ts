@@ -12,6 +12,8 @@ export const MAIL_QUEUE = 'mail';
 export const ANIME_REFRESH_QUEUE = 'anime-refresh';
 // Cola aparte: una importacion larga no debe bloquear los refrescos.
 export const ANIME_DISCOVER_QUEUE = 'anime-discover';
+// Noticias de MyAnimeList: un scrape al dia.
+export const NEWS_QUEUE = 'news';
 
 export interface MailJobData {
     from: string;
@@ -81,6 +83,21 @@ export function getAnimeDiscoverQueue(): Queue {
         }
     });
     return animeDiscoverQueue;
+}
+
+let newsQueue: Queue | null = null;
+
+export function getNewsQueue(): Queue {
+    newsQueue ??= new Queue(NEWS_QUEUE, {
+        connection: getQueueConnection(),
+        defaultJobOptions: {
+            // Si MAL falla hoy, el cron de manana lo reintenta.
+            attempts: 1,
+            removeOnComplete: true,
+            removeOnFail: { age: 24 * 3600, count: 50 }
+        }
+    });
+    return newsQueue;
 }
 
 /**

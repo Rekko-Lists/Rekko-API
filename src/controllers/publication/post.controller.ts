@@ -96,7 +96,8 @@ export const postPost = catchAsync(
         const data = {
             title: req.body.title,
             description: req.body.description,
-            animeIds: parseAnimeIds(req.body.animeIds)
+            animeIds: parseAnimeIds(req.body.animeIds),
+            type: req.body.type || undefined
         };
 
         const input = createPostSchema.parse(data);
@@ -120,7 +121,11 @@ export const deletePost = catchAsync(
         const { services } = req.container!;
         const userId = req.user!.userId;
 
-        await services.post.deletePost(postId, userId);
+        await services.post.deletePost(
+            postId,
+            userId,
+            req.user!.role
+        );
 
         ok(res, 'Post deleted successfully');
     }

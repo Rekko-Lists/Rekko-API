@@ -66,7 +66,8 @@ export class CommentService {
 
     async deleteComment(
         commentId: number,
-        userId: number
+        userId: number,
+        role?: string
     ): Promise<boolean> {
         const comment =
             await this.commentRepository.findById(commentId);
@@ -76,7 +77,12 @@ export class CommentService {
         }
 
         const commentUserId = comment.getUserId();
-        if (commentUserId !== null && commentUserId !== userId) {
+        const canModerate = role === 'ADMIN' || role === 'MODERATOR';
+        if (
+            !canModerate &&
+            commentUserId !== null &&
+            commentUserId !== userId
+        ) {
             throw new AuthorizationError(
                 'You do not have permission to delete this comment'
             );
