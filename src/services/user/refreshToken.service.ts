@@ -13,6 +13,7 @@ import {
     SessionInfo
 } from '../../domain/schemas/user/auth.schemas';
 import { encodeRefreshToken } from '../../utils/auth/refreshToken';
+import { assertNotBanned } from '../moderation/sanction.service';
 
 export class RefreshTokenService {
     constructor(
@@ -105,6 +106,8 @@ export class RefreshTokenService {
             throw new UserNotFoundError('User not found');
         }
 
+        await assertNotBanned(storedToken.getUserId());
+
         const accessToken = signAccessToken(
             storedToken.getUserId(),
             user.getRole() as any,
@@ -121,6 +124,10 @@ export class RefreshTokenService {
     ) {
         const user = await this.userRepository.findById(userId);
         if (!user) throw new UserNotFoundError('User not found');
+
+        // Login (password u OAuth) pasa por aqui: sin sesion nueva
+        // mientras la cuenta este suspendida o baneada.
+        await assertNotBanned(userId);
 
         const accessToken = signAccessToken(
             userId,

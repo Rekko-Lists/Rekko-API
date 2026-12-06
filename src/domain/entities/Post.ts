@@ -8,6 +8,7 @@ export class Post {
     private createdAt: Date;
     private commentCount: number;
     private type: 'POST' | 'RECOMMENDATION' = 'POST';
+    private spoiler = false;
     private user?: { username: string; profileImage: string; role?: string };
     private animes: Array<{
         malId: number;
@@ -54,6 +55,7 @@ export class Post {
         likes: number;
         createdAt?: Date;
         type?: string | null;
+        spoiler?: boolean | null;
         _count?: { comments?: number };
         user?: { username: string; profileImage: string; role?: string };
         animes?: Array<{
@@ -90,7 +92,12 @@ export class Post {
         );
         post.type =
             data.type === 'RECOMMENDATION' ? 'RECOMMENDATION' : 'POST';
+        post.spoiler = Boolean(data.spoiler);
         return post;
+    }
+
+    isSpoiler(): boolean {
+        return this.spoiler;
     }
 
     getType(): 'POST' | 'RECOMMENDATION' {

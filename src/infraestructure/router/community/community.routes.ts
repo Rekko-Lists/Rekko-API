@@ -30,6 +30,7 @@ import {
     uploadBanner,
     uploadIcon
 } from '../../../controllers/community/community.controller';
+import { reportCommunity } from '../../../controllers/moderation/moderation.controller';
 import {
     connectCommunityDiscord,
     createWatchParty,
@@ -103,6 +104,7 @@ router
     .route('/:slug/members/:username/tags')
     .put(authMiddleware, setMemberTags);
 
+router.route('/:slug/report').post(authMiddleware, reportCommunity);
 router.route('/:slug/links').post(authMiddleware, createLink);
 router
     .route('/:slug/links/:linkId')

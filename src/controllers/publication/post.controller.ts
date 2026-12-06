@@ -97,7 +97,8 @@ export const postPost = catchAsync(
             title: req.body.title,
             description: req.body.description,
             animeIds: parseAnimeIds(req.body.animeIds),
-            type: req.body.type || undefined
+            type: req.body.type || undefined,
+            spoiler: req.body.spoiler === 'true' || req.body.spoiler === true
         };
 
         const input = createPostSchema.parse(data);

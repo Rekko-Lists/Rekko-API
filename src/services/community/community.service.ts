@@ -72,6 +72,9 @@ export const memberTagsSchema = z.object({
     tagIds: z.array(z.number().int().positive()).max(20)
 });
 
+export const DISABLED_MESSAGE =
+    'This community has been disabled by the Rekko team';
+
 const RESERVED_SLUGS = new Set([
     'new',
     'mine',
@@ -114,15 +117,24 @@ export class CommunityService {
             icon: row.icon,
             banner: row.banner,
             accentColor: row.accentColor,
-            members: row._count?.members ?? 0
+            members: row._count?.members ?? 0,
+            disabled: Boolean(row.disabledAt)
         };
     }
 
-    private async bySlug(slug: string) {
+    /**
+     * Una comunidad inhabilitada por el equipo no admite nada: ni leer
+     * miembros ni publicar ni tocar ajustes. Solo `allowDisabled` la deja
+     * pasar (borrarla siendo admin).
+     */
+    private async bySlug(slug: string, allowDisabled = false) {
         const community = await this.db.community.findUnique({
             where: { slug: String(slug).toLowerCase() }
         });
         if (!community) throw new NotFoundError('Community');
+        if (community.disabledAt && !allowDisabled) {
+            throw new ConflictError(DISABLED_MESSAGE);
+        }
         return community;
     }
 
@@ -153,14 +165,17 @@ export class CommunityService {
     }
 
     async list(page: number, query?: string) {
-        const where = query
-            ? {
-                  name: {
-                      contains: query,
-                      mode: 'insensitive' as const
+        const where = {
+            disabledAt: null,
+            ...(query
+                ? {
+                      name: {
+                          contains: query,
+                          mode: 'insensitive' as const
+                      }
                   }
-              }
-            : {};
+                : {})
+        };
         const [rows, total] = await Promise.all([
             this.db.community.findMany({
                 where,
@@ -205,6 +220,7 @@ export class CommunityService {
                      WHERE community_id IS NOT NULL
                      GROUP BY community_id
                    ) p ON p.community_id = c.community_id
+             WHERE c.disabled_at IS NULL
              ORDER BY reputation DESC, posts DESC, members DESC, c.created_at ASC
              LIMIT ${LEADERBOARD_SIZE}`;
         return rows;
@@ -226,7 +242,7 @@ export class CommunityService {
         }));
     }
 
-    async get(slug: string, viewerId?: number) {
+    async get(slug: string, viewerId?: number, siteRole?: string) {
         const community = await this.db.community.findUnique({
             where: { slug: String(slug).toLowerCase() },
             include: {
@@ -239,6 +255,15 @@ export class CommunityService {
             }
         });
         if (!community) throw new NotFoundError('Community');
+        // Inhabilitada: solo la ven su dueno y el equipo de Rekko.
+        const isStaff = siteRole === 'ADMIN' || siteRole === 'MODERATOR';
+        if (
+            community.disabledAt &&
+            !isStaff &&
+            community.ownerId !== viewerId
+        ) {
+            throw new ConflictError(DISABLED_MESSAGE);
+        }
 
         const member = viewerId
             ? await this.db.communityMember.findUnique({
@@ -271,6 +296,8 @@ export class CommunityService {
                 backgroundMaxBytes: plan.backgroundMaxBytes
             },
             background: community.background,
+            disabledAt: community.disabledAt,
+            disabledReason: community.disabledReason,
             posts: community._count.posts,
             owner: community.owner.username,
             createdAt: community.createdAt,
@@ -375,7 +402,8 @@ export class CommunityService {
         userId: number,
         siteRole: string | undefined
     ) {
-        const community = await this.bySlug(slug);
+        // Un admin puede borrar tambien una comunidad inhabilitada.
+        const community = await this.bySlug(slug, siteRole === 'ADMIN');
         await this.requireManager(
             community.communityId,
             userId,

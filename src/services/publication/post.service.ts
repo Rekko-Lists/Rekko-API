@@ -70,7 +70,8 @@ export class PostService {
             photoUrl,
             input.animeIds || [],
             input.type,
-            communityId
+            communityId,
+            input.spoiler
         );
 
         return post;
@@ -278,6 +279,7 @@ export class PostService {
             description: post.getDescription(),
             photo: post.getPhoto(),
             type: post.getType(),
+            spoiler: post.isSpoiler(),
             likes: post.getLikes(),
             createdAt: post.getCreatedAt(),
             commentCount: post.getCommentCount(),

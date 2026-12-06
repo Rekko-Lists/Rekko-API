@@ -17,7 +17,8 @@ export const createPostSchema = z.object({
         .max(10, 'A post can be related to at most 10 animes')
         .optional()
         .default([]),
-    type: z.enum(POST_TYPES).optional().default('POST')
+    type: z.enum(POST_TYPES).optional().default('POST'),
+    spoiler: z.boolean().optional().default(false)
 }).refine(
     (post) =>
         post.type !== 'RECOMMENDATION' || post.animeIds.length > 0,
@@ -60,6 +61,7 @@ export type EnrichedPost = {
     description: string | null;
     photo: string | null;
     type: PostType;
+    spoiler: boolean;
     likes: number;
     createdAt: Date;
     commentCount: number;

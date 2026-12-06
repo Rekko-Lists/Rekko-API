@@ -560,7 +560,10 @@ export class DiscordService {
         if (!isBotEnabled()) return 0;
         const rows = await this.db.communityAnime.findMany({
             where: {
-                community: { discordChannelId: { not: null } },
+                community: {
+                    discordChannelId: { not: null },
+                    disabledAt: null
+                },
                 anime: { status: 'currently_airing' }
             },
             include: {

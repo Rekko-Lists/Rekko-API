@@ -2,6 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '../utils/auth/jwt';
 import { UserRole } from '../domain/schemas/user/user.schemas';
 import { InvalidTokenError } from '../exceptions/exceptions';
+import {
+    AccountSuspendedError,
+    bannedInMemory
+} from '../services/moderation/sanction.service';
 
 declare global {
     namespace Express {
@@ -31,6 +35,11 @@ export const authMiddleware = (
     const token = authHeader.slice(7);
 
     const decoded = verifyAccessToken(token);
+
+    // Un usuario suspendido deja de poder actuar en el acto, sin
+    // esperar a que caduque su access token.
+    const ban = bannedInMemory(decoded.userId);
+    if (ban) throw new AccountSuspendedError(ban.until, ban.reason);
 
     req.user = {
         userId: decoded.userId,

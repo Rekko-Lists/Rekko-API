@@ -97,7 +97,11 @@ model User {
   postReports             PostReport[]
   rekkaps                 Rekkap[]
   communitiesOwned        Community[]
+  communitiesDisabled     Community[]             @relation("CommunityDisabledBy")
+  communityReports        CommunityReport[]
   communityMemberships    CommunityMember[]
+  sanctions               UserSanction[]
+  sanctionsIssued         UserSanction[]          @relation("SanctionIssuer")
 
   @@index([reputation])
   @@map("user")
@@ -121,6 +125,9 @@ model Post {
   createdAt    DateTime       @default(now()) @map("created_at")
   // POST (publicacion suelta) o RECOMMENDATION (recomienda sus animes).
   type         String         @default("POST")
+  // El autor (o el equipo) avisa de que destripa: se muestra tapado.
+  spoiler      Boolean        @default(false)
+  sanctions    UserSanction[]
   animes       AnimePost[]
   comments     Comment[]
   user         User?          @relation(fields: [userId], references: [userId])
@@ -533,6 +540,12 @@ model Community {
   discordGuildName  String?           @map("discord_guild_name") @db.VarChar(100)
   discordChannelId  String?           @map("discord_channel_id")
   createdAt         DateTime          @default(now()) @map("created_at")
+  // Inhabilitada por el equipo de Rekko: deja de verse y de usarse.
+  disabledAt        DateTime?         @map("disabled_at")
+  disabledReason    String?           @map("disabled_reason") @db.VarChar(280)
+  disabledById      Int?              @map("disabled_by_id")
+  disabledBy        User?             @relation("CommunityDisabledBy", fields: [disabledById], references: [userId], onDelete: SetNull)
+  reports           CommunityReport[]
   owner             User              @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
   members           CommunityMember[]
   tags              CommunityTag[]
@@ -557,6 +570,21 @@ model CommunityMember {
   @@id([communityId, userId])
   @@index([userId])
   @@map("community_member")
+}
+
+model CommunityReport {
+  reportId    Int       @id @default(autoincrement()) @map("report_id")
+  communityId Int       @map("community_id")
+  reporterId  Int       @map("reporter_id")
+  reason      String    @db.VarChar(24)
+  note        String?   @db.VarChar(280)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  community   Community @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+  reporter    User      @relation(fields: [reporterId], references: [userId], onDelete: Cascade)
+
+  @@unique([communityId, reporterId])
+  @@index([reporterId, createdAt])
+  @@map("community_report")
 }
 
 model CommunityLink {
@@ -620,4 +648,28 @@ model DiscordWatchClick {
 
   @@id([messageId, userId])
   @@map("discord_watch_click")
+}
+
+// Avisos, suspensiones y baneos. Una suspension o baneo sigue vigente
+// mientras no se levante (lifted_at) ni caduque (expires_at; null en un
+// baneo = permanente). Un aviso se queda pendiente hasta que el usuario
+// lo lee (acknowledged_at).
+model UserSanction {
+  sanctionId     Int       @id @default(autoincrement()) @map("sanction_id")
+  userId         Int       @map("user_id")
+  issuerId       Int?      @map("issuer_id")
+  kind           String    @db.VarChar(12)
+  reason         String    @db.VarChar(24)
+  note           String?   @db.VarChar(280)
+  postId         Int?      @map("post_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  expiresAt      DateTime? @map("expires_at")
+  liftedAt       DateTime? @map("lifted_at")
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  user           User      @relation(fields: [userId], references: [userId], onDelete: Cascade)
+  issuer         User?     @relation("SanctionIssuer", fields: [issuerId], references: [userId], onDelete: SetNull)
+  post           Post?     @relation(fields: [postId], references: [postId], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("user_sanction")
 }
