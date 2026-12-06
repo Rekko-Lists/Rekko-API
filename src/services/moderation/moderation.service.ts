@@ -223,7 +223,16 @@ export class ModerationService {
      * Cola de comunidades: las reportadas que siguen abiertas primero y,
      * despues, las inhabilitadas que esperan a que un admin decida.
      */
-    async getCommunityQueue(): Promise<any[]> {
+    /**
+     * Sin busqueda: la cola (reportadas o inhabilitadas). Con busqueda:
+     * cualquier comunidad cuyo nombre o slug la contenga, para que el
+     * equipo pueda gestionar una que nadie ha reportado.
+     */
+    async getCommunityQueue(search?: string): Promise<any[]> {
+        const term = search?.trim() || null;
+        const pattern = term
+            ? `%${term.replace(/[\\%_]/g, '\\$&')}%`
+            : null;
         return this.db.$queryRaw<any[]>`
             SELECT c.slug,
                    c.name,
@@ -257,12 +266,44 @@ export class ModerationService {
               LEFT JOIN community_report r
                      ON r.community_id = c.community_id
              GROUP BY c.community_id, o.username, d.username
-            HAVING COUNT(r.report_id) > 0 OR c.disabled_at IS NOT NULL
+            HAVING (${pattern}::text IS NULL
+                    AND (COUNT(r.report_id) > 0 OR c.disabled_at IS NOT NULL))
+                OR (${pattern}::text IS NOT NULL
+                    AND (c.name ILIKE ${pattern} OR c.slug ILIKE ${pattern}))
              ORDER BY (c.disabled_at IS NOT NULL) ASC,
                       reports DESC,
                       "lastReportAt" DESC NULLS LAST
              LIMIT 100
         `;
+    }
+
+    /** Sugerencias de usuario para los buscadores del panel. */
+    async searchUsers(search: string) {
+        const term = search.trim().replace(/^@/, '');
+        if (!term) return [];
+        const select = {
+            username: true,
+            profileImage: true,
+            role: true
+        } as const;
+        // Primero los que empiezan asi; se completa con los que lo contienen.
+        const starts = await this.db.user.findMany({
+            where: { username: { startsWith: term, mode: 'insensitive' } },
+            orderBy: { username: 'asc' },
+            take: 8,
+            select
+        });
+        if (starts.length >= 8) return starts;
+        const contains = await this.db.user.findMany({
+            where: {
+                username: { contains: term, mode: 'insensitive' },
+                NOT: { username: { startsWith: term, mode: 'insensitive' } }
+            },
+            orderBy: { username: 'asc' },
+            take: 8 - starts.length,
+            select
+        });
+        return [...starts, ...contains];
     }
 
     /** Admins y moderadores. Deja de verse y de usarse hasta que un admin decida. */

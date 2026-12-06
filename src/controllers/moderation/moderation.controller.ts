@@ -103,7 +103,11 @@ export const getCommunityQueue = catchAsync(
     async (req: Request, res: Response) => {
         ok(res, 'Communities to review', {
             communities:
-                await req.container!.services.moderation.getCommunityQueue()
+                await req.container!.services.moderation.getCommunityQueue(
+                    typeof req.query.q === 'string'
+                        ? req.query.q.slice(0, 60)
+                        : undefined
+                )
         });
     }
 );
@@ -218,5 +222,13 @@ export const setPostSpoiler = catchAsync(
             req.body?.spoiler !== false
         );
         ok(res, 'Post updated', result);
+    }
+);
+
+export const searchUsers = catchAsync(
+    async (req: Request, res: Response) => {
+        const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 40) : '';
+        const users = await req.container!.services.moderation.searchUsers(q);
+        ok(res, 'Users found', { users });
     }
 );
