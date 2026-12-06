@@ -520,6 +520,8 @@ model Community {
   iconPublicId      String?           @map("icon_public_id")
   banner            String?
   bannerPublicId    String?           @map("banner_public_id")
+  background        String?
+  backgroundPublicId String?          @map("background_public_id")
   accentColor       String?           @map("accent_color") @db.VarChar(7)
   // Plan de la comunidad; sus limites estan en config/communityPlans.ts.
   plan              String            @default("FREE") @db.VarChar(16)
@@ -534,6 +536,7 @@ model Community {
   owner             User              @relation(fields: [ownerId], references: [userId], onDelete: Cascade)
   members           CommunityMember[]
   tags              CommunityTag[]
+  links             CommunityLink[]
   posts             Post[]
   animes            CommunityAnime[]
 
@@ -554,6 +557,20 @@ model CommunityMember {
   @@id([communityId, userId])
   @@index([userId])
   @@map("community_member")
+}
+
+model CommunityLink {
+  linkId      Int       @id @default(autoincrement()) @map("link_id")
+  communityId Int       @map("community_id")
+  label       String    @db.VarChar(32)
+  url         String    @db.VarChar(300)
+  // Fijado: sale tambien en la cabecera de la comunidad.
+  pinned      Boolean   @default(false)
+  position    Int       @default(0)
+  community   Community @relation(fields: [communityId], references: [communityId], onDelete: Cascade)
+
+  @@index([communityId])
+  @@map("community_link")
 }
 
 model CommunityTag {

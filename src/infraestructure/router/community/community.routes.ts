@@ -3,9 +3,11 @@ import {
     communityLeaderboard,
     createCommunity,
     createCommunityPost,
+    createLink,
     createTag,
     deleteCommunity,
     deleteCommunityPost,
+    deleteLink,
     deleteTag,
     getCommunity,
     getCommunityPosts,
@@ -19,7 +21,12 @@ import {
     setMemberTags,
     setMyAlias,
     updateCommunity,
+    updateLink,
     updateTag,
+    removeBackground,
+    removeBanner,
+    removeIcon,
+    uploadBackground,
     uploadBanner,
     uploadIcon
 } from '../../../controllers/community/community.controller';
@@ -63,10 +70,20 @@ router
 
 router
     .route('/:slug/icon')
-    .post(authMiddleware, uploadMiddleware.single('image'), uploadIcon);
+    .post(authMiddleware, uploadMiddleware.single('image'), uploadIcon)
+    .delete(authMiddleware, removeIcon);
 router
     .route('/:slug/banner')
-    .post(authMiddleware, uploadMiddleware.single('image'), uploadBanner);
+    .post(authMiddleware, uploadMiddleware.single('image'), uploadBanner)
+    .delete(authMiddleware, removeBanner);
+router
+    .route('/:slug/background')
+    .post(
+        authMiddleware,
+        uploadMiddleware.single('image'),
+        uploadBackground
+    )
+    .delete(authMiddleware, removeBackground);
 
 router
     .route('/:slug/join')
@@ -85,6 +102,12 @@ router
 router
     .route('/:slug/members/:username/tags')
     .put(authMiddleware, setMemberTags);
+
+router.route('/:slug/links').post(authMiddleware, createLink);
+router
+    .route('/:slug/links/:linkId')
+    .patch(authMiddleware, updateLink)
+    .delete(authMiddleware, deleteLink);
 
 router.route('/:slug/tags').post(authMiddleware, createTag);
 router

@@ -7,10 +7,12 @@ import { parseAnimeIds } from '../publication/post.controller';
 import {
     aliasSchema,
     createCommunitySchema,
+    linkSchema,
     memberRoleSchema,
     memberTagsSchema,
     tagSchema,
-    updateCommunitySchema
+    updateCommunitySchema,
+    type CommunityImageKind
 } from '../../services/community/community.service';
 
 const slugOf = (req: Request) => String(req.params.slug);
@@ -120,7 +122,7 @@ export const deleteCommunity = catchAsync(
     }
 );
 
-const uploadImage = (kind: 'icon' | 'banner') =>
+const uploadImage = (kind: CommunityImageKind) =>
     catchAsync(async (req: Request, res: Response) => {
         if (!req.file) throw new ValidationError('No file was uploaded');
         const url = await req.container!.services.community.uploadImage(
@@ -135,6 +137,22 @@ const uploadImage = (kind: 'icon' | 'banner') =>
 
 export const uploadIcon = uploadImage('icon');
 export const uploadBanner = uploadImage('banner');
+export const uploadBackground = uploadImage('background');
+
+const removeImage = (kind: CommunityImageKind) =>
+    catchAsync(async (req: Request, res: Response) => {
+        await req.container!.services.community.removeImage(
+            slugOf(req),
+            req.user!.userId,
+            req.user!.role,
+            kind
+        );
+        ok(res, 'Image removed');
+    });
+
+export const removeIcon = removeImage('icon');
+export const removeBanner = removeImage('banner');
+export const removeBackground = removeImage('background');
 
 export const joinCommunity = catchAsync(
     async (req: Request, res: Response) => {
@@ -343,5 +361,45 @@ export const deleteCommunityPost = catchAsync(
             'MODERATOR'
         );
         ok(res, 'Post deleted successfully');
+    }
+);
+
+export const createLink = catchAsync(
+    async (req: Request, res: Response) => {
+        const input = linkSchema.parse(req.body);
+        ok(res, 'Link created', {
+            link: await req.container!.services.community.createLink(
+                slugOf(req),
+                req.user!.userId,
+                req.user!.role,
+                input
+            )
+        });
+    }
+);
+
+export const updateLink = catchAsync(
+    async (req: Request, res: Response) => {
+        const input = linkSchema.parse(req.body);
+        await req.container!.services.community.updateLink(
+            slugOf(req),
+            req.user!.userId,
+            req.user!.role,
+            idOf(req.params.linkId, 'link'),
+            input
+        );
+        ok(res, 'Link updated');
+    }
+);
+
+export const deleteLink = catchAsync(
+    async (req: Request, res: Response) => {
+        await req.container!.services.community.deleteLink(
+            slugOf(req),
+            req.user!.userId,
+            req.user!.role,
+            idOf(req.params.linkId, 'link')
+        );
+        ok(res, 'Link deleted');
     }
 );

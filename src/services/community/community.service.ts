@@ -46,6 +46,20 @@ export const tagSchema = z.object({
     color: hexColor
 });
 
+export const linkSchema = z.object({
+    label: z.string().trim().min(1).max(32),
+    // Solo http(s): nada de javascript: ni esquemas raros.
+    url: z
+        .string()
+        .trim()
+        .max(300)
+        .url()
+        .refine((value) => /^https?:\/\//i.test(value), {
+            message: 'The link must start with http:// or https://'
+        }),
+    pinned: z.boolean().default(false)
+});
+
 export const aliasSchema = z.object({
     alias: z.string().trim().max(32).nullable()
 });
@@ -69,6 +83,7 @@ const LIST_PAGE_SIZE = 24;
 const MEMBERS_PAGE_SIZE = 50;
 const LEADERBOARD_SIZE = 50;
 
+export type CommunityImageKind = 'icon' | 'banner' | 'background';
 export type MemberRole = 'OWNER' | 'MOD' | 'MEMBER';
 
 function slugify(name: string): string {
@@ -217,6 +232,9 @@ export class CommunityService {
             include: {
                 _count: { select: { members: true, posts: true } },
                 tags: { orderBy: [{ position: 'asc' }, { tagId: 'asc' }] },
+                links: {
+                    orderBy: [{ position: 'asc' }, { linkId: 'asc' }]
+                },
                 owner: { select: { username: true } }
             }
         });
@@ -246,9 +264,13 @@ export class CommunityService {
                 maxMembers: plan.maxMembers,
                 maxTags: plan.maxTags,
                 maxTagsPerMember: plan.maxTagsPerMember,
+                maxLinks: plan.maxLinks,
+                maxPinnedLinks: plan.maxPinnedLinks,
                 iconMaxBytes: plan.iconMaxBytes,
-                bannerMaxBytes: plan.bannerMaxBytes
+                bannerMaxBytes: plan.bannerMaxBytes,
+                backgroundMaxBytes: plan.backgroundMaxBytes
             },
+            background: community.background,
             posts: community._count.posts,
             owner: community.owner.username,
             createdAt: community.createdAt,
@@ -256,6 +278,7 @@ export class CommunityService {
             discordConnected: manages
                 ? Boolean(community.discordWebhookUrl)
                 : undefined,
+            links: community.links.map((link: any) => this.linkOf(link)),
             tags: community.tags.map((tag: any) => ({
                 tagId: tag.tagId,
                 name: tag.name,
@@ -364,7 +387,8 @@ export class CommunityService {
         });
         for (const id of [
             community.iconPublicId,
-            community.bannerPublicId
+            community.bannerPublicId,
+            community.backgroundPublicId
         ]) {
             if (id) await this.storage.deleteImage(id).catch(() => undefined);
         }
@@ -374,7 +398,7 @@ export class CommunityService {
         slug: string,
         userId: number,
         siteRole: string | undefined,
-        kind: 'icon' | 'banner',
+        kind: CommunityImageKind,
         file: Express.Multer.File
     ): Promise<string> {
         const community = await this.bySlug(slug);
@@ -385,8 +409,7 @@ export class CommunityService {
             true
         );
         const plan = planOf(community.plan);
-        const maxBytes =
-            kind === 'icon' ? plan.iconMaxBytes : plan.bannerMaxBytes;
+        const maxBytes = plan[`${kind}MaxBytes`];
         if (file.size > maxBytes) {
             throw new ValidationError(
                 `That image is too heavy. The limit is ${Math.round(maxBytes / 1024)} KB`
@@ -405,24 +428,41 @@ export class CommunityService {
                 kind
             )
         );
-        const previous =
-            kind === 'icon'
-                ? community.iconPublicId
-                : community.bannerPublicId;
+        const previous = community[`${kind}PublicId`];
         await this.db.community.update({
             where: { communityId: community.communityId },
-            data:
-                kind === 'icon'
-                    ? { icon: result.url, iconPublicId: result.publicId }
-                    : {
-                          banner: result.url,
-                          bannerPublicId: result.publicId
-                      }
+            data: {
+                [kind]: result.url,
+                [`${kind}PublicId`]: result.publicId
+            }
         });
         if (previous) {
             await this.storage.deleteImage(previous).catch(() => undefined);
         }
         return result.url;
+    }
+
+    async removeImage(
+        slug: string,
+        userId: number,
+        siteRole: string | undefined,
+        kind: CommunityImageKind
+    ): Promise<void> {
+        const community = await this.bySlug(slug);
+        await this.requireManager(
+            community.communityId,
+            userId,
+            siteRole,
+            true
+        );
+        const previous = community[`${kind}PublicId`];
+        await this.db.community.update({
+            where: { communityId: community.communityId },
+            data: { [kind]: null, [`${kind}PublicId`]: null }
+        });
+        if (previous) {
+            await this.storage.deleteImage(previous).catch(() => undefined);
+        }
     }
 
     async join(slug: string, userId: number) {
@@ -718,6 +758,114 @@ export class CommunityService {
             where: { tagId, communityId: community.communityId }
         });
         if (result.count === 0) throw new NotFoundError('Tag', tagId);
+    }
+
+    private linkOf(link: any) {
+        return {
+            linkId: link.linkId,
+            label: link.label,
+            url: link.url,
+            pinned: link.pinned
+        };
+    }
+
+    /** No mas de `maxPinnedLinks` enlaces fijados en la cabecera. */
+    private async checkPinned(
+        community: any,
+        pinned: boolean,
+        exceptLinkId?: number
+    ) {
+        if (!pinned) return;
+        const max = planOf(community.plan).maxPinnedLinks;
+        const count = await this.db.communityLink.count({
+            where: {
+                communityId: community.communityId,
+                pinned: true,
+                ...(exceptLinkId ? { linkId: { not: exceptLinkId } } : {})
+            }
+        });
+        if (count >= max) {
+            throw new ConflictError(
+                `Only ${max} links can be pinned to the header`
+            );
+        }
+    }
+
+    async createLink(
+        slug: string,
+        actorId: number,
+        siteRole: string | undefined,
+        input: z.infer<typeof linkSchema>
+    ) {
+        const community = await this.bySlug(slug);
+        await this.requireManager(
+            community.communityId,
+            actorId,
+            siteRole
+        );
+        const max = planOf(community.plan).maxLinks;
+        const count = await this.db.communityLink.count({
+            where: { communityId: community.communityId }
+        });
+        if (count >= max) {
+            throw new ConflictError(
+                `This community can have up to ${max} links`
+            );
+        }
+        await this.checkPinned(community, input.pinned);
+        const link = await this.db.communityLink.create({
+            data: {
+                communityId: community.communityId,
+                label: input.label,
+                url: input.url,
+                pinned: input.pinned,
+                position: count
+            }
+        });
+        return this.linkOf(link);
+    }
+
+    async updateLink(
+        slug: string,
+        actorId: number,
+        siteRole: string | undefined,
+        linkId: number,
+        input: z.infer<typeof linkSchema>
+    ) {
+        const community = await this.bySlug(slug);
+        await this.requireManager(
+            community.communityId,
+            actorId,
+            siteRole
+        );
+        await this.checkPinned(community, input.pinned, linkId);
+        const result = await this.db.communityLink.updateMany({
+            where: { linkId, communityId: community.communityId },
+            data: {
+                label: input.label,
+                url: input.url,
+                pinned: input.pinned
+            }
+        });
+        if (result.count === 0) throw new NotFoundError('Link', linkId);
+    }
+
+    async deleteLink(
+        slug: string,
+        actorId: number,
+        siteRole: string | undefined,
+        linkId: number
+    ) {
+        const community = await this.bySlug(slug);
+        await this.requireManager(
+            community.communityId,
+            actorId,
+            siteRole
+        );
+        const result = await this.db.communityLink.deleteMany({
+            where: { linkId, communityId: community.communityId }
+        });
+        if (result.count === 0) throw new NotFoundError('Link', linkId);
     }
 
     /** Para publicar hay que ser miembro. Devuelve la comunidad. */
