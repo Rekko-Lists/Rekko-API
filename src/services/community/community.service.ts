@@ -58,9 +58,16 @@ export const memberTagsSchema = z.object({
     tagIds: z.array(z.number().int().positive()).max(20)
 });
 
-const RESERVED_SLUGS = new Set(['new', 'mine', 'create', 'settings']);
+const RESERVED_SLUGS = new Set([
+    'new',
+    'mine',
+    'create',
+    'settings',
+    'leaderboard'
+]);
 const LIST_PAGE_SIZE = 24;
 const MEMBERS_PAGE_SIZE = 50;
+const LEADERBOARD_SIZE = 50;
 
 export type MemberRole = 'OWNER' | 'MOD' | 'MEMBER';
 
@@ -161,6 +168,31 @@ export class CommunityService {
                 pages: Math.ceil(total / LIST_PAGE_SIZE)
             }
         };
+    }
+
+    /**
+     * Ranking de comunidades. La reputacion de una comunidad es la suma de
+     * likes de sus posts, igual que la de un usuario son los likes que
+     * recibe; a igualdad manda la que mas publica y luego la mas grande.
+     */
+    async leaderboard() {
+        const rows: any[] = await this.db.$queryRaw`
+            SELECT c.slug, c.name, c.description, c.icon, c.banner,
+                   c.accent_color AS "accentColor",
+                   (SELECT COUNT(*)::int FROM community_member m
+                     WHERE m.community_id = c.community_id) AS members,
+                   COALESCE(p.posts, 0)::int AS posts,
+                   COALESCE(p.likes, 0)::int AS reputation
+              FROM community c
+              LEFT JOIN (
+                    SELECT community_id, COUNT(*) AS posts, SUM(likes) AS likes
+                      FROM post
+                     WHERE community_id IS NOT NULL
+                     GROUP BY community_id
+                   ) p ON p.community_id = c.community_id
+             ORDER BY reputation DESC, posts DESC, members DESC, c.created_at ASC
+             LIMIT ${LEADERBOARD_SIZE}`;
+        return rows;
     }
 
     async mine(userId: number) {

@@ -52,6 +52,15 @@ export const listCommunities = catchAsync(
     }
 );
 
+export const communityLeaderboard = catchAsync(
+    async (req: Request, res: Response) => {
+        ok(res, 'Community leaderboard', {
+            communities:
+                await req.container!.services.community.leaderboard()
+        });
+    }
+);
+
 export const myCommunities = catchAsync(
     async (req: Request, res: Response) => {
         ok(res, 'Your communities', {

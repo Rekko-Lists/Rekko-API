@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+    communityLeaderboard,
     createCommunity,
     createCommunityPost,
     createTag,
@@ -51,6 +52,7 @@ router
     // Crear una comunidad es contenido publico: email verificado.
     .post(authMiddleware, emailVerifyMiddleware, createCommunity);
 
+router.route('/leaderboard').get(communityLeaderboard);
 router.route('/mine').get(authMiddleware, myCommunities);
 
 router
