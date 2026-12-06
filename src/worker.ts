@@ -158,6 +158,10 @@ async function main(): Promise<void> {
                 console.log(
                     `[worker] moderation cleanup: ${JSON.stringify(cleaned)}`
                 );
+                const chat = await services.communityChat.cleanup();
+                if (chat > 0) {
+                    console.log(`[worker] chat cleanup: ${chat} messages`);
+                }
             } catch (err) {
                 console.error(
                     '[worker] moderation cleanup failed:',

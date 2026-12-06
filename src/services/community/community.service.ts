@@ -8,6 +8,14 @@ import {
 } from '../../exceptions/exceptions';
 import { CloudinaryHandler } from '../../infraestructure/services/storage/cloudinary.service';
 import {
+    COMMUNITY_PERMISSIONS,
+    CommunityAccess,
+    CommunityPermission,
+    NO_RANK,
+    communityAccess,
+    rankOf
+} from './communityAccess';
+import {
     COMMUNITY_IMAGES,
     MAX_COMMUNITIES_OWNED,
     planOf
@@ -37,13 +45,36 @@ export const updateCommunitySchema = z
         description: z.string().trim().max(500).nullable(),
         rules: z.string().trim().max(2000).nullable(),
         accentColor: hexColor.nullable(),
+        chatEnabled: z.boolean(),
+        // Segundos de espera entre mensajes: 0, 5, 10, 30, 60 o 300.
+        chatSlowmode: z
+            .number()
+            .int()
+            .refine((value) => [0, 5, 10, 30, 60, 300].includes(value), {
+                message: 'Pick one of the slow mode options'
+            }),
         discordWebhookUrl: discordWebhook.nullable()
     })
     .partial();
 
-export const tagSchema = z.object({
-    name: z.string().trim().min(1).max(24),
-    color: hexColor
+export const tagSchema = z
+    .object({
+        name: z.string().trim().min(1).max(24),
+        color: hexColor,
+        permissions: z.array(z.enum(COMMUNITY_PERMISSIONS)).max(8).optional(),
+        isDefault: z.boolean().optional()
+    })
+    .refine(
+        (tag) => !(tag.isDefault && (tag.permissions?.length ?? 0) > 0),
+        {
+            message:
+                'A tag given to everyone on arrival cannot carry permissions',
+            path: ['isDefault']
+        }
+    );
+
+export const tagOrderSchema = z.object({
+    tagIds: z.array(z.number().int().positive()).min(1).max(60)
 });
 
 export const linkSchema = z.object({
@@ -62,10 +93,6 @@ export const linkSchema = z.object({
 
 export const aliasSchema = z.object({
     alias: z.string().trim().max(32).nullable()
-});
-
-export const memberRoleSchema = z.object({
-    role: z.enum(['MOD', 'MEMBER'])
 });
 
 export const memberTagsSchema = z.object({
@@ -87,7 +114,7 @@ const MEMBERS_PAGE_SIZE = 50;
 const LEADERBOARD_SIZE = 50;
 
 export type CommunityImageKind = 'icon' | 'banner' | 'background';
-export type MemberRole = 'OWNER' | 'MOD' | 'MEMBER';
+export type MemberRole = 'OWNER' | 'MEMBER';
 
 function slugify(name: string): string {
     return name
@@ -118,6 +145,7 @@ export class CommunityService {
             banner: row.banner,
             accentColor: row.accentColor,
             members: row._count?.members ?? 0,
+            official: row.plan === 'OFFICIAL',
             disabled: Boolean(row.disabledAt)
         };
     }
@@ -144,24 +172,43 @@ export class CommunityService {
         });
     }
 
-    /** Dueno o moderador de la comunidad, o staff de Rekko. */
+    /**
+     * Exige un permiso dentro de la comunidad ('OWNER' = solo el dueño).
+     * Un admin de Rekko pasa siempre.
+     */
     private async requireManager(
         communityId: number,
         userId: number,
-        siteRole?: string,
-        ownerOnly = false
-    ): Promise<MemberRole | 'STAFF'> {
-        const member = await this.membership(communityId, userId);
-        const role = member?.role as MemberRole | undefined;
-        if (role === 'OWNER' || (!ownerOnly && role === 'MOD')) {
-            return role;
-        }
-        if (siteRole === 'ADMIN') return 'STAFF';
-        throw new ForbiddenError(
-            ownerOnly
-                ? 'Only the owner of the community can do this'
-                : 'Only the community team can do this'
+        siteRole: string | undefined,
+        need: CommunityPermission | 'OWNER'
+    ): Promise<CommunityAccess> {
+        const access = await communityAccess(
+            communityId,
+            userId,
+            siteRole,
+            this.db
         );
+        const allowed =
+            access.isOwner ||
+            access.isStaff ||
+            (need !== 'OWNER' && access.permissions.has(need));
+        if (!allowed) {
+            throw new ForbiddenError(
+                need === 'OWNER'
+                    ? 'Only the owner of the community can do this'
+                    : 'Your tags in this community do not allow that'
+            );
+        }
+        return access;
+    }
+
+    /** Nadie toca una tag que este a su altura o por encima. */
+    private assertBelow(access: CommunityAccess, position: number) {
+        if (position <= access.rank) {
+            throw new ForbiddenError(
+                'That tag is at or above your own in this community'
+            );
+        }
     }
 
     async list(page: number, query?: string) {
@@ -277,8 +324,13 @@ export class CommunityService {
               })
             : null;
         const plan = planOf(community.plan);
-        const manages =
-            member?.role === 'OWNER' || member?.role === 'MOD';
+        const access = await communityAccess(
+            community.communityId,
+            viewerId,
+            siteRole,
+            this.db
+        );
+        const manages = access.isOwner || access.permissions.size > 0;
 
         return {
             ...this.summary(community),
@@ -296,6 +348,10 @@ export class CommunityService {
                 backgroundMaxBytes: plan.backgroundMaxBytes
             },
             background: community.background,
+            chat: {
+                enabled: community.chatEnabled,
+                slowmode: community.chatSlowmode
+            },
             disabledAt: community.disabledAt,
             disabledReason: community.disabledReason,
             posts: community._count.posts,
@@ -306,11 +362,10 @@ export class CommunityService {
                 ? Boolean(community.discordWebhookUrl)
                 : undefined,
             links: community.links.map((link: any) => this.linkOf(link)),
-            tags: community.tags.map((tag: any) => ({
-                tagId: tag.tagId,
-                name: tag.name,
-                color: tag.color
-            })),
+            tags: community.tags.map((tag: any) => this.tagOf(tag)),
+            // Lo que puede hacer quien mira (un admin de Rekko, todo).
+            permissions: [...access.permissions],
+            rank: access.rank === NO_RANK ? null : access.rank,
             membership: member
                 ? {
                       role: member.role,
@@ -364,6 +419,17 @@ export class CommunityService {
         return { slug: community.slug };
     }
 
+    private tagOf(tag: any) {
+        return {
+            tagId: tag.tagId,
+            name: tag.name,
+            color: tag.color,
+            position: tag.position,
+            permissions: tag.permissions ?? [],
+            isDefault: Boolean(tag.isDefault)
+        };
+    }
+
     async update(
         slug: string,
         userId: number,
@@ -371,12 +437,22 @@ export class CommunityService {
         input: z.infer<typeof updateCommunitySchema>
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             userId,
             siteRole,
-            true
+            'CUSTOMIZE'
         );
+        // El webhook es un secreto del dueño, no parte de la estetica.
+        if (
+            input.discordWebhookUrl !== undefined &&
+            !access.isOwner &&
+            !access.isStaff
+        ) {
+            throw new ForbiddenError(
+                'Only the owner can change the Discord webhook'
+            );
+        }
         await this.db.community.update({
             where: { communityId: community.communityId },
             data: {
@@ -389,6 +465,12 @@ export class CommunityService {
                 }),
                 ...(input.accentColor !== undefined && {
                     accentColor: input.accentColor
+                }),
+                ...(input.chatEnabled !== undefined && {
+                    chatEnabled: input.chatEnabled
+                }),
+                ...(input.chatSlowmode !== undefined && {
+                    chatSlowmode: input.chatSlowmode
                 }),
                 ...(input.discordWebhookUrl !== undefined && {
                     discordWebhookUrl: input.discordWebhookUrl
@@ -404,11 +486,11 @@ export class CommunityService {
     ) {
         // Un admin puede borrar tambien una comunidad inhabilitada.
         const community = await this.bySlug(slug, siteRole === 'ADMIN');
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             userId,
             siteRole,
-            true
+            'OWNER'
         );
         await this.db.community.delete({
             where: { communityId: community.communityId }
@@ -430,11 +512,11 @@ export class CommunityService {
         file: Express.Multer.File
     ): Promise<string> {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             userId,
             siteRole,
-            true
+            'CUSTOMIZE'
         );
         const plan = planOf(community.plan);
         const maxBytes = plan[`${kind}MaxBytes`];
@@ -477,11 +559,11 @@ export class CommunityService {
         kind: CommunityImageKind
     ): Promise<void> {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             userId,
             siteRole,
-            true
+            'CUSTOMIZE'
         );
         const previous = community[`${kind}PublicId`];
         await this.db.community.update({
@@ -501,11 +583,27 @@ export class CommunityService {
         const count = await this.db.communityMember.count({
             where: { communityId: community.communityId }
         });
-        if (count >= planOf(community.plan).maxMembers) {
+        const max = planOf(community.plan).maxMembers;
+        if (max !== null && count >= max) {
             throw new ConflictError('This community is full');
         }
+        // Las tags marcadas "al entrar" se ponen solas.
+        const defaults = await this.db.communityTag.findMany({
+            where: { communityId: community.communityId, isDefault: true },
+            orderBy: [{ position: 'asc' }, { tagId: 'asc' }],
+            take: planOf(community.plan).maxTagsPerMember,
+            select: { tagId: true }
+        });
         await this.db.communityMember.create({
-            data: { communityId: community.communityId, userId }
+            data: {
+                communityId: community.communityId,
+                userId,
+                tags: {
+                    create: defaults.map((tag: any) => ({
+                        tag: { connect: { tagId: tag.tagId } }
+                    }))
+                }
+            }
         });
     }
 
@@ -591,42 +689,26 @@ export class CommunityService {
                 user: {
                     username: { equals: username, mode: 'insensitive' }
                 }
+            },
+            include: {
+                tags: {
+                    select: {
+                        tagId: true,
+                        tag: {
+                            select: { position: true, permissions: true }
+                        }
+                    }
+                }
             }
         });
         if (!member) throw new NotFoundError('Member');
         return member;
     }
 
-    async setMemberRole(
-        slug: string,
-        actorId: number,
-        siteRole: string | undefined,
-        username: string,
-        role: 'MOD' | 'MEMBER'
-    ) {
-        const community = await this.bySlug(slug);
-        await this.requireManager(
-            community.communityId,
-            actorId,
-            siteRole,
-            true
-        );
-        const member = await this.target(
-            community.communityId,
-            username
-        );
-        if (member.role === 'OWNER') {
-            throw new ConflictError('The owner keeps their role');
-        }
-        await this.db.communityMember.update({
-            where: {
-                communityId_userId: {
-                    communityId: community.communityId,
-                    userId: member.userId
-                }
-            },
-            data: { role }
-        });
+    /** Altura del miembro: el dueño arriba, luego su tag mas alta. */
+    private memberRank(member: any): number {
+        if (member.role === 'OWNER') return -1;
+        return rankOf(member.tags.map((row: any) => row.tag));
     }
 
     async kick(
@@ -636,19 +718,21 @@ export class CommunityService {
         username: string
     ) {
         const community = await this.bySlug(slug);
-        const actor = await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'MEMBERS'
         );
         const member = await this.target(
             community.communityId,
             username
         );
-        if (
-            member.role === 'OWNER' ||
-            (member.role === 'MOD' && actor === 'MOD')
-        ) {
+        if (member.userId === actorId) {
+            throw new ConflictError('Leave the community instead');
+        }
+        // Solo se expulsa a quien esta por debajo.
+        if (this.memberRank(member) <= access.rank) {
             throw new ForbiddenError('You cannot remove this member');
         }
         await this.db.communityMember.delete({
@@ -669,29 +753,57 @@ export class CommunityService {
         tagIds: number[]
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'MEMBERS'
         );
         const member = await this.target(
             community.communityId,
             username
         );
-        const ids = [...new Set(tagIds)];
-        if (ids.length > planOf(community.plan).maxTagsPerMember) {
+        // A quien esta a tu altura o por encima no le tocas las tags
+        // (las tuyas si, pero solo las que queden por debajo).
+        if (
+            member.userId !== actorId &&
+            this.memberRank(member) <= access.rank
+        ) {
+            throw new ForbiddenError(
+                'That member is at or above your own tag'
+            );
+        }
+        const all = await this.db.communityTag.findMany({
+            where: { communityId: community.communityId },
+            select: { tagId: true, position: true }
+        });
+        const positionOf = new Map<number, number>(
+            all.map((tag: any) => [tag.tagId, tag.position])
+        );
+        const wanted = [...new Set(tagIds)];
+        if (wanted.some((tagId) => !positionOf.has(tagId))) {
+            throw new ValidationError('Unknown tag');
+        }
+        const current: number[] = member.tags.map((row: any) => row.tagId);
+
+        // Solo se dan o quitan tags por debajo de la propia: las que el
+        // miembro tenga a esa altura o por encima se quedan como estaban.
+        const reachable = (tagId: number) =>
+            (positionOf.get(tagId) as number) > access.rank;
+        const changed = [
+            ...wanted.filter((tagId) => !current.includes(tagId)),
+            ...current.filter((tagId) => !wanted.includes(tagId))
+        ];
+        if (changed.some((tagId) => !reachable(tagId))) {
+            throw new ForbiddenError(
+                'You can only give or remove tags below your own'
+            );
+        }
+
+        if (wanted.length > planOf(community.plan).maxTagsPerMember) {
             throw new ValidationError(
                 `A member can wear up to ${planOf(community.plan).maxTagsPerMember} tags`
             );
-        }
-        const valid = await this.db.communityTag.count({
-            where: {
-                communityId: community.communityId,
-                tagId: { in: ids }
-            }
-        });
-        if (valid !== ids.length) {
-            throw new ValidationError('Unknown tag');
         }
         await this.db.$transaction([
             this.db.communityMemberTag.deleteMany({
@@ -701,13 +813,31 @@ export class CommunityService {
                 }
             }),
             this.db.communityMemberTag.createMany({
-                data: ids.map((tagId) => ({
+                data: wanted.map((tagId) => ({
                     communityId: community.communityId,
                     userId: member.userId,
                     tagId
                 }))
             })
         ]);
+    }
+
+    /** Nadie reparte un permiso que no tiene. */
+    private assertCanGrant(
+        access: CommunityAccess,
+        permissions: string[] = []
+    ) {
+        if (access.isOwner || access.isStaff) return;
+        if (
+            permissions.some(
+                (permission) =>
+                    !access.permissions.has(permission as CommunityPermission)
+            )
+        ) {
+            throw new ForbiddenError(
+                'You cannot give a permission you do not have'
+            );
+        }
     }
 
     async createTag(
@@ -717,10 +847,11 @@ export class CommunityService {
         input: z.infer<typeof tagSchema>
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'TAGS'
         );
         const existing = await this.db.communityTag.findMany({
             where: { communityId: community.communityId },
@@ -739,15 +870,23 @@ export class CommunityService {
         ) {
             throw new ConflictError('That tag already exists');
         }
+        this.assertCanGrant(access, input.permissions);
+        // Entra al final: la tag nueva es la de menos altura.
+        const last = await this.db.communityTag.aggregate({
+            where: { communityId: community.communityId },
+            _max: { position: true }
+        });
         const tag = await this.db.communityTag.create({
             data: {
                 communityId: community.communityId,
                 name: input.name,
                 color: input.color.toUpperCase(),
-                position: existing.length
+                position: (last._max.position ?? -1) + 1,
+                permissions: [...new Set(input.permissions ?? [])],
+                isDefault: input.isDefault ?? false
             }
         });
-        return { tagId: tag.tagId, name: tag.name, color: tag.color };
+        return this.tagOf(tag);
     }
 
     async updateTag(
@@ -758,16 +897,37 @@ export class CommunityService {
         input: z.infer<typeof tagSchema>
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'TAGS'
         );
-        const result = await this.db.communityTag.updateMany({
-            where: { tagId, communityId: community.communityId },
-            data: { name: input.name, color: input.color.toUpperCase() }
+        const tag = await this.db.communityTag.findFirst({
+            where: { tagId, communityId: community.communityId }
         });
-        if (result.count === 0) throw new NotFoundError('Tag', tagId);
+        if (!tag) throw new NotFoundError('Tag', tagId);
+        this.assertBelow(access, tag.position);
+        this.assertCanGrant(access, input.permissions);
+        const permissions =
+            input.permissions !== undefined
+                ? [...new Set(input.permissions)]
+                : tag.permissions;
+        const isDefault = input.isDefault ?? tag.isDefault;
+        if (isDefault && permissions.length > 0) {
+            throw new ValidationError(
+                'A tag given to everyone on arrival cannot carry permissions'
+            );
+        }
+        await this.db.communityTag.update({
+            where: { tagId },
+            data: {
+                name: input.name,
+                color: input.color.toUpperCase(),
+                permissions,
+                isDefault
+            }
+        });
     }
 
     async deleteTag(
@@ -777,15 +937,55 @@ export class CommunityService {
         tagId: number
     ) {
         const community = await this.bySlug(slug);
+        const access = await this.requireManager(
+            community.communityId,
+            actorId,
+            siteRole,
+            'TAGS'
+        );
+        const tag = await this.db.communityTag.findFirst({
+            where: { tagId, communityId: community.communityId },
+            select: { position: true }
+        });
+        if (!tag) throw new NotFoundError('Tag', tagId);
+        this.assertBelow(access, tag.position);
+        await this.db.communityTag.delete({ where: { tagId } });
+    }
+
+    /** El orden es la jerarquia: la primera manda sobre las de debajo. */
+    async reorderTags(
+        slug: string,
+        actorId: number,
+        siteRole: string | undefined,
+        tagIds: number[]
+    ) {
+        const community = await this.bySlug(slug);
         await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'OWNER'
         );
-        const result = await this.db.communityTag.deleteMany({
-            where: { tagId, communityId: community.communityId }
+        const tags = await this.db.communityTag.findMany({
+            where: { communityId: community.communityId },
+            select: { tagId: true }
         });
-        if (result.count === 0) throw new NotFoundError('Tag', tagId);
+        const known = new Set(tags.map((tag: any) => tag.tagId));
+        const order = [...new Set(tagIds)];
+        if (
+            order.length !== known.size ||
+            order.some((tagId) => !known.has(tagId))
+        ) {
+            throw new ValidationError('Send every tag exactly once');
+        }
+        await this.db.$transaction(
+            order.map((tagId, position) =>
+                this.db.communityTag.update({
+                    where: { tagId },
+                    data: { position }
+                })
+            )
+        );
     }
 
     private linkOf(link: any) {
@@ -826,10 +1026,11 @@ export class CommunityService {
         input: z.infer<typeof linkSchema>
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'CUSTOMIZE'
         );
         const max = planOf(community.plan).maxLinks;
         const count = await this.db.communityLink.count({
@@ -861,10 +1062,11 @@ export class CommunityService {
         input: z.infer<typeof linkSchema>
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'CUSTOMIZE'
         );
         await this.checkPinned(community, input.pinned, linkId);
         const result = await this.db.communityLink.updateMany({
@@ -885,10 +1087,11 @@ export class CommunityService {
         linkId: number
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'CUSTOMIZE'
         );
         const result = await this.db.communityLink.deleteMany({
             where: { linkId, communityId: community.communityId }
@@ -915,10 +1118,11 @@ export class CommunityService {
         postId: number
     ) {
         const community = await this.bySlug(slug);
-        await this.requireManager(
+        const access = await this.requireManager(
             community.communityId,
             actorId,
-            siteRole
+            siteRole,
+            'CONTENT'
         );
         const post = await this.db.post.findFirst({
             where: { postId, communityId: community.communityId },
