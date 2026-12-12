@@ -9,6 +9,8 @@ export class AnimeDTO {
     animeId?: number;
     malId: number;
     name: string;
+    titleEnglish: string | null;
+    titleSynonyms: string[];
     synopsis: string;
     imgMedium: string;
     imgLarge: string;
@@ -39,6 +41,8 @@ export class AnimeDTO {
         animeId?: number;
         malId: number;
         name: string;
+        titleEnglish?: string | null;
+        titleSynonyms?: string[] | null;
         synopsis: string;
         imgMedium: string;
         imgLarge: string;
@@ -68,6 +72,8 @@ export class AnimeDTO {
         this.animeId = data.animeId;
         this.malId = data.malId;
         this.name = data.name;
+        this.titleEnglish = data.titleEnglish ?? null;
+        this.titleSynonyms = data.titleSynonyms ?? [];
         this.synopsis = data.synopsis;
         this.imgMedium = data.imgMedium;
         this.imgLarge = data.imgLarge;
