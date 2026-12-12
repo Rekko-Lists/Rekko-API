@@ -41,6 +41,8 @@ export class AnimeMapper {
         return new AnimeDTO({
             malId: anime.getMalId(),
             name: anime.getName(),
+            titleEnglish: anime.getTitleEnglish(),
+            titleSynonyms: anime.getTitleSynonyms(),
             synopsis: anime.getSynopsis(),
             imgMedium: anime.getImgMedium(),
             imgLarge: anime.getImgLarge(),
